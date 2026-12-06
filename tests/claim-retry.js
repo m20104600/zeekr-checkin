@@ -143,7 +143,7 @@ const countPath = (calls, s) => calls.filter((c) => c.path.indexOf(s) >= 0).leng
     const r = await runCase("A", [
       { success: true, code: "000000", data: [{ success: false, msg: "奖励尚未生成" }] },
       { success: true, code: "000000", data: [{ success: true, invoice: { materialSnapshot: { name: "藏羚羊" } } }] },
-    ], { ZEEKR_TOKEN: FAKE_TOKEN, MODE: "all", TAG: "测试", NOTIFY: "1", STEPS: "off" });
+    ], { ZEEKR_TOKEN: FAKE_TOKEN, MODE: "all", TAG: "测试", NOTIFY: "1", STEPS: "off", WALKTHRESHOLD: "0" });
 
     check("发起过 2 次 batchApply（批量失败后真的重试）", countPath(r.calls, "apply/batchApply") === 2, String(countPath(r.calls, "apply/batchApply")));
     check("日志写明「改为逐个重试」", has(r.logs, "改为逐个重试"));

@@ -4,7 +4,7 @@
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.3.9";
+var ZEEKR_PORT_VERSION = "3.3.10";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "__ZEEKR_SECRET__";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -940,6 +940,14 @@ async function zeekrClaimDebris(ctx, debrisList) {
   var data = await zeekrPost(ctx, ZEEKR_API.claimDebris, {
     applyCmdList: debrisList.map(toCmd),
   });
+  if (data.code === "000000" && Object.prototype.toString.call(data.data) === "[object Array]" && data.data.length !== debrisList.length) {
+    // Result order cannot be trusted when counts differ. Do not replay an
+    // operation whose server-side outcome is unknown; re-query on a later round.
+    ctx.out("⚠️ 批量领取返回条数不符，结果未确认，稍后重新查询");
+    return { claimed: [], failed: debrisList.map(function (item) {
+      return { id: item.id, label: labelOf(item), reason: "批量返回条数不符，结果未确认" };
+    }) };
+  }
   if (data.code === "000000" && Object.prototype.toString.call(data.data) === "[object Array]") {
     for (var i = 0; i < data.data.length; i++) {
       var r = data.data[i];

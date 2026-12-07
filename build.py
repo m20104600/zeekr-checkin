@@ -108,6 +108,8 @@ def check(path: pathlib.Path, esm: bool = False) -> bool:
 
 def main() -> int:
     secret = read_secret()
+    chart_source = json.dumps((ROOT / "parts" / "qinglong_chart.py").read_text(encoding="utf-8"), ensure_ascii=True)
+    chart_notify = (ROOT / "parts" / "qinglong_chart_notify.js").read_text(encoding="utf-8")
     core = CORE_FILE.read_text(encoding="utf-8")
     if "__ZEEKR_SECRET__" not in core:
         sys.exit("parts/core.js 里没有 __ZEEKR_SECRET__ 占位符，无法注入密钥")
@@ -126,6 +128,8 @@ def main() -> int:
             "__ZEEKR_SECRET__", secret
         )
         out = out.replace("__ZEEKR_PORT_VERSION__", version)  # 版本只在 core.js 定义一处
+        out = out.replace("/*__QL_CHART_NOTIFY__*/", chart_notify)
+        out = out.replace("/*__QL_CHART__*/null", chart_source)
         out = out.replace("/*__QL_SCHEDULE__*/null", "null")
         path = dist / out_name
         path.write_text(out, encoding="utf-8")
@@ -149,6 +153,8 @@ def main() -> int:
         out = out.replace("__ZEEKR_SECRET__", secret)
         out = out.replace("__ZEEKR_PORT_VERSION__", version)
         out = out.replace("/*__QL_SCHEDULE__*/null", slot)
+        out = out.replace("/*__QL_CHART_NOTIFY__*/", chart_notify)
+        out = out.replace("/*__QL_CHART__*/null", chart_source)
         target = ql_dir / filename
         target.write_text(out, encoding="utf-8")
         print(f"写入 {target}: {cron}, MODE={mode}")

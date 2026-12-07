@@ -51,6 +51,17 @@ test('direct Telegram non-success response is not logged as sent', async () => {
   assert.ok(!logs.some(line=>line.includes('通知已通过 Telegram 发送')));
 });
 
+test('image mode disables Telegram only during other-channel notification and restores env', async () => {
+  const x=context(); x.process.env.TG_BOT_TOKEN='original'; let observed;
+  x.require=name=>{
+    if (!name.endsWith('sendNotify.js')) throw Error('absent');
+    observed=x.process.env.TG_BOT_TOKEN;
+    return {sendNotify:async()=>{assert.equal(x.process.env.TG_BOT_TOKEN,'')}};
+  };
+  assert.equal(await x.zeekrQLNotify('title','body',true),true);
+  assert.equal(observed,''); assert.equal(x.process.env.TG_BOT_TOKEN,'original');
+});
+
 test('duplicate sendNotify module is not retried via another path', async () => {
   const x=context(); let calls=0; const fn=async()=>{calls++;throw new Error('');};
   x.require=name => name.endsWith('sendNotify.js') ? {sendNotify:fn} : (()=>{throw new Error('none');})();

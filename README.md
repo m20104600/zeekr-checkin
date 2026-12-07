@@ -299,7 +299,15 @@ python3 tests/configs-check.py  # 需 PyYAML
 
 青龙脚本可选读取 `ZEEKR_REPORT_URL` 和 `ZEEKR_REPORT_KEY`；仅在二者同时配置且地址为 HTTPS、路径为 `/api/report` 时上报。每个账号发送账号 ID、场次、结构化结果及该账号经过敏感信息过滤的通知正文，不发送 Token 或跨账号混合日志。未配置时没有上报请求；上报失败不影响签到。地址必须指向你信任的服务，密钥须保密；不要填不可信的 URL。该机制不自动创建或运行任务。
 
+### 青龙 Telegram 图片通知
+
+默认以图片展示碎片、能量、极值和七日极值记录，每页最多 14 个账号；不确定的领取用 `?` 表示。设置青龙环境变量 `ZEEKR_NOTIFY_STYLE=text` 可切回原有文字通知，`ZEEKR_NOTIFY=0` 仍关闭通知。图片失败时自动回退文字，青龙日志始终保留完整文字；其他青龙推送渠道继续使用文字。手机端通知不变。
+
+图片需在青龙运行环境安装 Python 3、Pillow 和中文字体，并设置 `TG_BOT_TOKEN`、`TG_USER_ID`（也支持 `ZEEKR_TG_BOT_TOKEN`、`ZEEKR_TG_CHAT_ID`）；可使用青龙现有 `TG_PROXY_HOST` / `TG_PROXY_PORT` / `TG_PROXY_AUTH`。可在青龙环境运行仓库 `tools/setup_qinglong_chart.py` 安装隔离依赖和校验字体，默认放在 `/ql/data/scripts/.zeekr-chart-runtime`；自定义目录用 `ZEEKR_CHART_HOME`，字体文件或 Python 路径可分别通过 `ZEEKR_CHART_FONT`、`ZEEKR_CHART_PYTHON` 指定。不具备图片条件时会回退文字，不影响签到。
+
 ## 更新记录
+
+- 2026-12-07 · v3.5.0：青龙 Telegram 默认图片通知，按账号展示竖向柱状图；`ZEEKR_NOTIFY_STYLE=text` 恢复文字，图片不可用自动回退。六场定时和手机端通知不变，刷新脚本即可；图片环境需按上方说明准备。
 
 - 2026-12-06 · v3.4.0：按 PR #9 的思路新增能量球积攒，默认达到 2000g 后选取超出最少的一组领取；任务已完成或状态无法确认时保留，碎片等其他奖励照常处理。可通过 `WALKTHRESHOLD=0` 关闭；跨天保留期限与跨天领取计入当天任务尚待实测。六场定时不变，仅刷新脚本即可，无需重导配置。
 

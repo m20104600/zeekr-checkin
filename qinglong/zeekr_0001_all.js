@@ -2,7 +2,7 @@
 new Env("极氪签到·凌晨场");
 cron: 1 0 * * *
 1 0 * * * zeekr_0001_all.js
-青龙订阅适配 v3.4.1；默认时区 UTC+8。
+青龙订阅适配 v3.5.0；默认时区 UTC+8。
 生成文件，请勿直接修改；时间在青龙定时任务中编辑。
 */
 /**
@@ -26,6 +26,7 @@ cron: 1 0 * * *
  *      ZEEKR_WALKTHRESHOLD = 2000      ← 能量积攒门槛；0/off 关闭，跨天有效期待验证
  *      ZEEKR_APPVER= 4.9.33             ← 可选，跳过 iTunes 版本查询
  *      ZEEKR_NOTIFY= 0                  ← 可选，关闭通知
+ *      ZEEKR_NOTIFY_STYLE = image       ← Telegram 图片（默认）；text 切换为原文字通知
  *      ZEEKR_NICKNAME_1 = 家用车        ← 可选，TOKEN_1 / VAL_1 对应的通知昵称
  *      ZEEKR_NICKNAMES = ["家用车","通勤"] ← 可选，JSON 数组按账号执行顺序匹配
  *    昵称优先级：对应编号 NICKNAME_n > NICKNAMES 数组 > JWT sub 中
@@ -51,7 +52,7 @@ var ZEEKR_QL_SCHEDULE = {"mode": "all", "tag": "凌晨场"};
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.4.1";
+var ZEEKR_PORT_VERSION = "3.5.0";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCz09z6e9WOcNq+nUMX8Vq1Xe2EmJxuR3XbturefioF)E(Fl";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -1603,6 +1604,74 @@ async function zeekrMain(RT) {
   }
 }
 
+/* Qinglong-only chart/photo delivery. Injected at build time. */
+var ZEEKR_QL_CHART_SOURCE = "#!/usr/bin/env python3\n\"\"\"Qinglong chart renderer: JSON on stdin, PNG on stdout; no network access.\"\"\"\nimport sys, os, json, math\nfrom PIL import Image, ImageDraw, ImageFont\n\nspec=json.load(sys.stdin)\nrows=spec['accounts']\nif not rows or len(rows)>14: raise ValueError('invalid page size')\nfont=os.environ.get('ZEEKR_CHART_FONT','/ql/data/scripts/.zeekr-chart-runtime/font.ttf')\nif not os.path.isfile(font): raise RuntimeError('chart font missing')\ncache={}\ndef F(n):\n    if n not in cache: cache[n]=ImageFont.truetype(font,n)\n    return cache[n]\nalerts=[(a.get('name') or ('\u8d26\u53f7 '+str(a['index'])), str(msg)) for a in rows for msg in a.get('alerts',[])]\nW,H=1800,2000+(len(alerts)*35+90 if alerts else 0)\nim=Image.new('RGB',(W,H)); d=ImageDraw.Draw(im)\nfor y in range(H): d.line((0,y,W,y),fill=(10+int(6*y/H),17+int(5*y/H),32+int(9*y/H)))\ndef text(pos,s,size=30,fill='#eaf2ff',anchor=None): d.text(pos,str(s),font=F(size),fill=fill,anchor=anchor)\ndef fit(s,width,size):\n    s=str(s)\n    if d.textlength(s,font=F(size))<=width:return s\n    while s and d.textlength(s+'\u2026',font=F(size))>width:s=s[:-1]\n    return s+'\u2026'\nd.rounded_rectangle((70,45,1730,235),radius=30,fill='#14233b',outline='#294463',width=2)\ntext((112,78),fit('ZEEKR \u00b7 '+spec.get('tag','\u7b7e\u5230'),1300,54),54)\ntext((112,157),fit(spec.get('time','')+'  /  '+str(spec.get('total',len(rows)))+' \u4e2a\u8d26\u53f7',1300,30),30,'#99abc3')\nif spec.get('pages',1)>1:text((1680,100),f\"{spec['page']}/{spec['pages']}\",28,'#7be5d6',anchor='ra')\npanels=[('\u788e\u7247 \u00b7 \u672c\u6b21\u786e\u8ba4\u9886\u53d6','frag','\u4e2a','#55dccc'),('\u80fd\u91cf \u00b7 \u672c\u6b21\u786e\u8ba4\u9886\u53d6','energy','g','#69adff'),('\u6781\u503c \u00b7 \u672c\u6b21\u786e\u8ba4\u9886\u53d6','extreme','KR','#c899ff'),('\u4e03\u65e5\u6781\u503c \u00b7 \u672c\u6708\u811a\u672c\u8bb0\u5f55','week','KR','#ffc47d')]\nfor row,(title,key,unit,color) in enumerate(panels):\n    top=265+row*405\n    d.rounded_rectangle((70,top,1730,top+380),radius=26,fill='#142035',outline='#253b56',width=2)\n    text((110,top+27),title,36)\n    text((1680,top+38),'\u5355\u4f4d '+unit,25,'#91a4bd',anchor='ra')\n    left,right=150,1660;y0,ytop=top+220,top+92\n    vals=[a.get(key) for a in rows if isinstance(a.get(key),(int,float)) and a.get(key)>=0]\n    mx=max(vals,default=0);ceiling=max(1,math.ceil(mx*1.15))\n    for j in range(3):\n        y=round(y0-(y0-ytop)*j/2);d.line((left-22,y,right+22,y),fill='#304057',width=1)\n    stride=(right-left)/max(14,len(rows))\n    for idx,a in enumerate(rows):\n        xc=left+stride*(idx+.5);val=a.get(key)\n        isunknown=not isinstance(val,(int,float)) or val<0\n        h=0 if isunknown else round((y0-ytop)*val/ceiling)\n        if h>0:d.rounded_rectangle((int(xc-22),y0-h,int(xc+22),y0),radius=7,fill=color)\n        elif not isunknown:d.ellipse((int(xc-4),y0-4,int(xc+4),y0+4),fill='#57708d')\n        text((int(xc),y0-h-32),'?' if isunknown else str(val),24,'#ffbd77' if isunknown else '#d6e5f8',anchor='ma')\n        text((int(xc),y0+12),f\"{a['index']:02d}\",22,'#9db2cc',anchor='ma')\n        text((int(xc),y0+49),fit(a.get('name') or '\u8d26\u53f7',stride-8,19),19,'#b5c4d7',anchor='ma')\n        if key=='week' and a.get('week_unknown'):text((int(xc),top+88),'*',26,'#ffbd77',anchor='ma')\n    if vals and max(vals)==0 and len(vals)==len(rows):text((1660,top+77),'\u5747\u4e3a 0',23,'#829ab5',anchor='ra')\ntext((105,1900),'? = \u6570\u636e\u672a\u786e\u8ba4\u6216\u4e0d\u53ef\u7528\uff0c\u4e0d\u6309 0 \u7edf\u8ba1\uff1b* = \u4e03\u65e5\u5956\u52b1\u53e6\u6709\u672a\u8bc6\u522b\u9879\u3002',25,'#ffcd99')\ntext((105,1940),'\u4e03\u65e5\u6781\u503c\u662f\u672c\u6708\u811a\u672c\u8bb0\u5f55\uff0c\u4e0d\u4ee3\u8868\u672c\u573a\u65b0\u589e\uff1b\u5b8c\u6574\u660e\u7ec6\u548c\u5f02\u5e38\u8bf7\u770b\u9752\u9f99\u65e5\u5fd7\u3002',24,'#b4c6dc')\nif alerts:\n    d.rounded_rectangle((70,1980,1730,H-30),radius=26,fill='#142035',outline='#253b56',width=2)\n    text((105,1998),'\u5f85\u5904\u7406\u4e0e\u63d0\u9192\uff08\u8be6\u60c5\u89c1\u9752\u9f99\u65e5\u5fd7\uff09',30,'#ffcd99')\n    for i,(name,msg) in enumerate(alerts):\n        text((105,2045+i*35),fit(name+'\uff1a'+msg,1550,22),22,'#d1dceb')\nim.save(sys.stdout.buffer,format='PNG',optimize=True)\n";
+function zeekrQLChartRows(index, nickname, r, monthly) {
+  var detail = r && r.result;
+  var unconfirmed = !!(detail && Array.isArray(detail.failed) && detail.failed.some(function (x) { return x && x.unconfirmed; }));
+  var compact = zeekrQLCompact(r);
+  var alerts = compact.split('\n').filter(function (s) { return /^[⚠❌⛔]/u.test(s) || /^📋 待完成/.test(s); }).map(function (s) {
+    return s.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 120);
+  });
+  function value(k) { return detail && Number.isFinite(detail[k]) && detail[k] >= 0 ? detail[k] : null; }
+  return {index:index, name:nickname || ('账号 '+index), frag:unconfirmed ? null : value('debrisCount'),
+    energy:value('walkVal'), extreme:value('integralVal'),
+    week:monthly && !monthly.invalid ? monthly.seven : null,
+    week_unknown:!!(monthly && monthly.unknownSeven), alerts:alerts};
+}
+function zeekrQLRenderChart(spec) {
+  var cp = require('child_process'), path = require('path');
+  var home = process.env.ZEEKR_CHART_HOME || '/ql/data/scripts/.zeekr-chart-runtime';
+  var env = Object.assign({},process.env,{
+    PYTHONPATH: path.join(home,'python') + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : ''),
+    ZEEKR_CHART_FONT: process.env.ZEEKR_CHART_FONT || path.join(home,'font.ttf')
+  });
+  var result = cp.spawnSync(process.env.ZEEKR_CHART_PYTHON || 'python3',['-c',ZEEKR_QL_CHART_SOURCE],{
+    input:JSON.stringify(spec),env:env,timeout:30000,maxBuffer:15*1024*1024,encoding:null
+  });
+  if (result.error || result.status !== 0 || !result.stdout || result.stdout.length < 8 || result.stdout.subarray(0,8).toString('hex') !== '89504e470d0a1a0a') throw new Error('chart renderer unavailable');
+  return result.stdout;
+}
+async function zeekrQLSendPhoto(png, caption) {
+  var tk = process.env.ZEEKR_TG_BOT_TOKEN || process.env.TG_BOT_TOKEN || '';
+  var cid = process.env.ZEEKR_TG_CHAT_ID || process.env.TG_CHAT_ID || process.env.TG_USER_ID || '';
+  if (!tk || !cid) throw new Error('telegram credentials not configured');
+  var undici = require('undici'), boundary = 'zeekr' + require('crypto').randomBytes(12).toString('hex');
+  function field(name, value) { return Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="'+name+'"\r\n\r\n'+value+'\r\n'); }
+  var payload=Buffer.concat([field('chat_id',String(cid)),field('caption',String(caption).slice(0,900)),
+    Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="photo"; filename="zeekr.png"\r\nContent-Type: image/png\r\n\r\n'),png,Buffer.from('\r\n--'+boundary+'--\r\n')]);
+  var opts={method:'POST',headers:{'content-type':'multipart/form-data; boundary='+boundary},body:payload,headersTimeout:20000,bodyTimeout:20000};
+  var agent = null;
+  if (process.env.TG_PROXY_HOST && process.env.TG_PROXY_PORT) {
+    var host=process.env.TG_PROXY_HOST;
+    if (process.env.TG_PROXY_AUTH && host.indexOf('@')<0) host=process.env.TG_PROXY_AUTH+'@'+host;
+    agent=new undici.ProxyAgent({uri:'http://'+host+':'+process.env.TG_PROXY_PORT});opts.dispatcher=agent;
+  }
+  try {
+    var api=(process.env.TG_API_HOST || 'https://api.telegram.org').replace(/\/+$/,'');
+    var response=await undici.request(api+'/bot'+tk+'/sendPhoto',opts);
+    var body=await response.body.text(), parsed=JSON.parse(body);
+    if (response.statusCode<200 || response.statusCode>=300 || parsed.ok!==true) throw new Error('telegram rejected');
+    return true;
+  } finally { if (agent) await agent.close(); }
+}
+async function zeekrQLPhotoNotify(title, tag, rows) {
+  if (!rows.length) return false;
+  try {
+    var pages=Math.ceil(rows.length/14), now=new Date(Date.now()+8*3600*1000).toISOString().slice(0,16).replace('T',' ')+' UTC+8';
+    for (var i=0;i<pages;i++) {
+      var png=zeekrQLRenderChart({tag:tag || '签到',time:now,accounts:rows.slice(i*14,(i+1)*14),total:rows.length,page:i+1,pages:pages});
+      await zeekrQLSendPhoto(png,title+(pages>1?' ('+(i+1)+'/'+pages+')':''));
+    }
+    console.log('[极氪签到] 🔔 Telegram 图片通知已发送');
+    return true;
+  } catch (e) {
+    console.log('[极氪签到] ⚠️ 图片生成或发送失败，回退文字通知');
+    return false;
+  }
+}
+
+
 /* ================= 运行时适配（Node / 青龙） ================= */
 
 var ZEEKR_QL_MODS = (function () {
@@ -1692,7 +1761,10 @@ function zeekrQLHttp(o) {
 }
 
 /** 通知：青龙自带 sendNotify.js 优先，其次 Telegram Bot */
-async function zeekrQLNotify(title, body) {
+async function zeekrQLNotify(title, body, skipTelegram) {
+  var oldTg = process.env.TG_BOT_TOKEN;
+  if (skipTelegram) process.env.TG_BOT_TOKEN = '';
+  try {
   var cands = [];
   if (process.env.QL_DIR) cands.push(process.env.QL_DIR + "/scripts/sendNotify.js");
   cands.push(
@@ -1728,7 +1800,7 @@ async function zeekrQLNotify(title, body) {
   }
   var tk = process.env.ZEEKR_TG_BOT_TOKEN || process.env.TG_BOT_TOKEN || "";
   var cid = process.env.ZEEKR_TG_CHAT_ID || process.env.TG_CHAT_ID || "";
-  if (tk && cid) {
+  if (tk && cid && !skipTelegram) {
     try {
       var tgResponse = await zeekrQLHttp({
         method: "POST",
@@ -1746,6 +1818,12 @@ async function zeekrQLNotify(title, body) {
   }
   console.log(attempted.length || (tk && cid) ? "[极氪签到] ⚠️ 通知渠道调用失败，结果仅保存在日志" : "[极氪签到] ⚠️ 没有配置可用通知渠道，结果仅保存在日志");
   return false;
+  } finally {
+    if (skipTelegram) {
+      if (oldTg === undefined) delete process.env.TG_BOT_TOKEN;
+      else process.env.TG_BOT_TOKEN = oldTg;
+    }
+  }
 }
 
 /** 收集所有账号的 Token（支持 ZEEKR_TOKEN 多行/& 分隔 与 ZEEKR_TOKEN_1、_2 ...） */
@@ -2047,7 +2125,7 @@ function zeekrQLBaseEnv() {
     var parsedNames = JSON.parse(process.env.ZEEKR_NICKNAMES || "[]");
     if (Array.isArray(parsedNames)) nicknames = parsedNames;
   } catch (e) {} // Invalid optional nickname JSON must never block account execution.
-  var blocks = [];
+  var blocks = [], chartRows = [];
   var fails = 0;
   for (var i = 0; i < count; i++) {
     var env = zeekrQLBaseEnv();
@@ -2088,6 +2166,9 @@ function zeekrQLBaseEnv() {
     var detail = [identity.accountId, nickname].filter(function (s) { return !!s; }).join(" ");
     var label = "【账号 " + (i + 1) + "/" + count + (detail ? " · " + detail : "") + "】\n";
     blocks.push(label + zeekrQLCompact(r) + "\n" + zeekrQLMonthlyText(identity.accountId));
+    var monthly = null;
+    try { monthly = zeekrQLMonthlySummary(identity.accountId); } catch (e) {}
+    chartRows.push(zeekrQLChartRows(i + 1, nickname, r, monthly));
   }
 
   var tag = String(
@@ -2103,9 +2184,11 @@ function zeekrQLBaseEnv() {
   var body = blocks.join("\n──────────\n");
   console.log("\n" + title + "\n" + body);
   if (process.env.ZEEKR_NOTIFY !== "0") {
+    var style = String(process.env.ZEEKR_NOTIFY_STYLE || 'image').trim().toLowerCase();
+    var imageSent = style !== 'text' ? await zeekrQLPhotoNotify(title, tag, chartRows) : false;
     var chunks = zeekrQLSplit(body, 2800);
     for (var part = 0; part < chunks.length; part++)
-      await zeekrQLNotify(title + (chunks.length > 1 ? "（" + (part + 1) + "/" + chunks.length + "）" : ""), chunks[part]);
+      await zeekrQLNotify(title + (chunks.length > 1 ? "（" + (part + 1) + "/" + chunks.length + "）" : ""), chunks[part], imageSent);
   }
   process.exit(fails ? 1 : 0);
 })();

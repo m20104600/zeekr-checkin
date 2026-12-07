@@ -19,6 +19,7 @@
  *      ZEEKR_WALKTHRESHOLD = 2000      ← 能量积攒门槛；0/off 关闭，跨天有效期待验证
  *      ZEEKR_APPVER= 4.9.33             ← 可选，跳过 iTunes 版本查询
  *      ZEEKR_NOTIFY= 0                  ← 可选，关闭通知
+ *      ZEEKR_NOTIFY_STYLE = image       ← Telegram 图片（默认）；text 切换为原文字通知
  *      ZEEKR_NICKNAME_1 = 家用车        ← 可选，TOKEN_1 / VAL_1 对应的通知昵称
  *      ZEEKR_NICKNAMES = ["家用车","通勤"] ← 可选，JSON 数组按账号执行顺序匹配
  *    昵称优先级：对应编号 NICKNAME_n > NICKNAMES 数组 > JWT sub 中
@@ -39,6 +40,8 @@ var ZEEKR_QL_SCHEDULE = /*__QL_SCHEDULE__*/null;
 /* ================= 以下为逻辑，一般不需要修改 ================= */
 
 /*__CORE__*/
+
+/*__QL_CHART_NOTIFY__*/
 
 /* ================= 运行时适配（Node / 青龙） ================= */
 
@@ -129,7 +132,10 @@ function zeekrQLHttp(o) {
 }
 
 /** 通知：青龙自带 sendNotify.js 优先，其次 Telegram Bot */
-async function zeekrQLNotify(title, body) {
+async function zeekrQLNotify(title, body, skipTelegram) {
+  var oldTg = process.env.TG_BOT_TOKEN;
+  if (skipTelegram) process.env.TG_BOT_TOKEN = '';
+  try {
   var cands = [];
   if (process.env.QL_DIR) cands.push(process.env.QL_DIR + "/scripts/sendNotify.js");
   cands.push(
@@ -165,7 +171,7 @@ async function zeekrQLNotify(title, body) {
   }
   var tk = process.env.ZEEKR_TG_BOT_TOKEN || process.env.TG_BOT_TOKEN || "";
   var cid = process.env.ZEEKR_TG_CHAT_ID || process.env.TG_CHAT_ID || "";
-  if (tk && cid) {
+  if (tk && cid && !skipTelegram) {
     try {
       var tgResponse = await zeekrQLHttp({
         method: "POST",
@@ -183,6 +189,12 @@ async function zeekrQLNotify(title, body) {
   }
   console.log(attempted.length || (tk && cid) ? "[极氪签到] ⚠️ 通知渠道调用失败，结果仅保存在日志" : "[极氪签到] ⚠️ 没有配置可用通知渠道，结果仅保存在日志");
   return false;
+  } finally {
+    if (skipTelegram) {
+      if (oldTg === undefined) delete process.env.TG_BOT_TOKEN;
+      else process.env.TG_BOT_TOKEN = oldTg;
+    }
+  }
 }
 
 /** 收集所有账号的 Token（支持 ZEEKR_TOKEN 多行/& 分隔 与 ZEEKR_TOKEN_1、_2 ...） */
@@ -484,7 +496,7 @@ function zeekrQLBaseEnv() {
     var parsedNames = JSON.parse(process.env.ZEEKR_NICKNAMES || "[]");
     if (Array.isArray(parsedNames)) nicknames = parsedNames;
   } catch (e) {} // Invalid optional nickname JSON must never block account execution.
-  var blocks = [];
+  var blocks = [], chartRows = [];
   var fails = 0;
   for (var i = 0; i < count; i++) {
     var env = zeekrQLBaseEnv();
@@ -525,6 +537,9 @@ function zeekrQLBaseEnv() {
     var detail = [identity.accountId, nickname].filter(function (s) { return !!s; }).join(" ");
     var label = "【账号 " + (i + 1) + "/" + count + (detail ? " · " + detail : "") + "】\n";
     blocks.push(label + zeekrQLCompact(r) + "\n" + zeekrQLMonthlyText(identity.accountId));
+    var monthly = null;
+    try { monthly = zeekrQLMonthlySummary(identity.accountId); } catch (e) {}
+    chartRows.push(zeekrQLChartRows(i + 1, nickname, r, monthly));
   }
 
   var tag = String(
@@ -540,9 +555,11 @@ function zeekrQLBaseEnv() {
   var body = blocks.join("\n──────────\n");
   console.log("\n" + title + "\n" + body);
   if (process.env.ZEEKR_NOTIFY !== "0") {
+    var style = String(process.env.ZEEKR_NOTIFY_STYLE || 'image').trim().toLowerCase();
+    var imageSent = style !== 'text' ? await zeekrQLPhotoNotify(title, tag, chartRows) : false;
     var chunks = zeekrQLSplit(body, 2800);
     for (var part = 0; part < chunks.length; part++)
-      await zeekrQLNotify(title + (chunks.length > 1 ? "（" + (part + 1) + "/" + chunks.length + "）" : ""), chunks[part]);
+      await zeekrQLNotify(title + (chunks.length > 1 ? "（" + (part + 1) + "/" + chunks.length + "）" : ""), chunks[part], imageSent);
   }
   process.exit(fails ? 1 : 0);
 })();

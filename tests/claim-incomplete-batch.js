@@ -39,5 +39,21 @@ async function test(response, expectedFailed, expectedCalls) {
   assert.strictEqual(r.failed.length,2);
   assert(logs.some(s=>s.includes('未领净')));
   assert(!logs.some(s=>s.includes('已领取一轮')));
-  console.log('PASS: mismatched batch replies are unconfirmed; ordinary retries and claim summary');
+  // Invalid JSON, network errors, and malformed success envelopes are unknown,
+  // not proof that a non-idempotent claim failed.
+  for (const response of [{code:'PARSE_ERROR',msg:'响应不是有效 JSON'}, {code:'NETWORK_ERROR'}, {code:'000000',data:null}, {}, {code:'000000',data:[null,{success:false,msg:'正在处理中，请勿重复提交'}]}]) {
+    const {r}=await test(response, ['D1','D2'], 1);
+    assert(r.failed.every(x=>x.reason.includes('未确认') && x.unconfirmed));
+  }
+  // Polling must not replay an unknown submission even if the list is stale.
+  sandbox.zeekrGetUncollected=async()=>({debrisList:items,walkList:[],integralList:[],lotteryList:[]});
+  let unknownCalls=0;
+  sandbox.zeekrPost=async()=>{unknownCalls++;return {code:'PARSE_ERROR'}};
+  let now=0; sandbox.Date=class extends Date { static now(){return now} }; sandbox.zeekrSleep=async(ms)=>{now+=ms||1000};
+  const ctx={out:()=>{},vlog:()=>{}};
+  let uncertain=await sandbox.zeekrClaimAll(ctx,{poll:true,waits:'1',settle:1,max:10});
+  assert.strictEqual(unknownCalls,1); assert.strictEqual(uncertain.failed.length,2);
+  uncertain=await sandbox.zeekrClaimAll(ctx,{poll:false,waits:'1',settle:1,max:10});
+  assert.strictEqual(unknownCalls,1); assert.strictEqual(uncertain.failed.length,2);
+  console.log('PASS: mismatched/unknown batch replies are not replayed');
 })().catch(e=>{console.error(e);process.exitCode=1});

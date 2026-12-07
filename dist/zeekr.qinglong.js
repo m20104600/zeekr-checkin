@@ -44,7 +44,7 @@ var ZEEKR_QL_SCHEDULE = null;
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.4.0";
+var ZEEKR_PORT_VERSION = "3.4.1";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCz09z6e9WOcNq+nUMX8Vq1Xe2EmJxuR3XbturefioF)E(Fl";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -687,6 +687,7 @@ async function zeekrRequest(ctx, path, method, body, timeoutMs) {
     data = { code: "PARSE_ERROR", msg: "响应不是有效 JSON" };
   }
   if (zeekrIsAuthDead(res && res.status, data)) throw zeekrAuthError(ctx);
+  if (path === ZEEKR_API.claimDebris && res && Number(res.status) >= 500) return { code: "HTTP_ERROR", msg: "领取服务响应异常" };
   // batchApply may report a successful outer envelope while an individual
   // command is rejected for authentication. Inspect before retry or any sleep.
   if (path === ZEEKR_API.claimDebris && data && Object.prototype.toString.call(data.data) === "[object Array]") {
@@ -978,44 +979,45 @@ async function zeekrClaimDebris(ctx, debrisList) {
 
   var claimed = [];
   var pending = [];
-  var data = await zeekrPost(ctx, ZEEKR_API.claimDebris, {
-    applyCmdList: debrisList.map(toCmd),
-  });
-  if (data.code === "000000" && Object.prototype.toString.call(data.data) === "[object Array]" && data.data.length !== debrisList.length) {
-    // Result order cannot be trusted when counts differ. Do not replay an
-    // operation whose server-side outcome is unknown; re-query on a later round.
-    ctx.out("⚠️ 批量领取返回条数不符，结果未确认，稍后重新查询");
+  var markUnknown = function (item, reason) {
+    var entry = { id: item.id, label: labelOf(item), reason: reason + "，结果未确认", unconfirmed: true };
+    ctx.unconfirmedDebris = ctx.unconfirmedDebris || {};
+    ctx.unconfirmedDebris[item.id] = entry;
+    return entry;
+  };
+  var data;
+  try {
+    data = await zeekrPost(ctx, ZEEKR_API.claimDebris, { applyCmdList: debrisList.map(toCmd) });
+  } catch (err) {
+    if (err && err.zeekrAuth) throw err;
+    data = { code: "NETWORK_ERROR" };
+  }
+  if (!data || data.code !== "000000" || Object.prototype.toString.call(data.data) !== "[object Array]" || data.data.length !== debrisList.length) {
+    ctx.out("⚠️ 批量领取响应异常，结果未确认，本次不重复提交，稍后重新查询");
     return { claimed: [], failed: debrisList.map(function (item) {
-      return { id: item.id, label: labelOf(item), reason: "批量返回条数不符，结果未确认" };
+      return markUnknown(item, "批量领取响应异常");
     }) };
   }
-  if (data.code === "000000" && Object.prototype.toString.call(data.data) === "[object Array]") {
-    for (var i = 0; i < data.data.length; i++) {
-      var r = data.data[i];
-      var item = debrisList[i] || {};
-      if (r && r.success) claimed.push(zeekrDebrisName(r));
-      else pending.push({ item: item, reason: zeekrFailReason(r, data.msg || "") });
-    }
-    if (pending.length)
-      ctx.out("⚠️ 批量领取有 " + pending.length + " 个失败，改为逐个重试");
-  } else {
-    ctx.out(
-      "⚠️ 批量领取碎片失败（" +
-        (data.msg || JSON.stringify(data)) +
-        "），改为逐个领取"
-    );
-    for (var k = 0; k < debrisList.length; k++)
-      pending.push({ item: debrisList[k], reason: (data.msg || "批量接口返回异常") + "" });
-  }
-
   var failed = [];
+  for (var i = 0; i < data.data.length; i++) {
+    var r = data.data[i], item = debrisList[i], why = zeekrFailReason(r, data.msg || "");
+    if (r && r.success === true) claimed.push(zeekrDebrisName(r));
+    else if (!r || r.success !== false || /处理中|请勿重复|已核销/.test(why)) failed.push(markUnknown(item, "批量单项状态不明"));
+    else pending.push({ item: item, reason: why });
+  }
+  if (pending.length) ctx.out("⚠️ 批量领取有 " + pending.length + " 个失败，改为逐个重试");
+
   for (var p = 0; p < pending.length; p++) {
     var it = pending[p].item;
-    var one = await zeekrPost(ctx, ZEEKR_API.claimDebris, {
-      applyCmdList: [toCmd(it)],
-    });
-    var arr = one.data;
+    var one;
+    try { one = await zeekrPost(ctx, ZEEKR_API.claimDebris, { applyCmdList: [toCmd(it)] }); }
+    catch (err) { if (err && err.zeekrAuth) throw err; one = { code: "NETWORK_ERROR" }; }
+    var arr = one && one.data;
     var isArr = Object.prototype.toString.call(arr) === "[object Array]";
+    if (!one || one.code !== "000000" || !isArr || arr.length !== 1 || !arr[0] || typeof arr[0].success !== "boolean" || /处理中|请勿重复|已核销/.test(zeekrFailReason(arr[0], one.msg || ""))) {
+      failed.push(markUnknown(it, "单项领取响应异常"));
+      continue;
+    }
     var anyOk = false;
     if (one.code === "000000" && isArr) {
       for (var q = 0; q < arr.length; q++) {
@@ -1194,7 +1196,9 @@ async function zeekrClaimAll(ctx, cfg) {
   var startedAt = Date.now();
   var claimed = {};
   var attempts = {}; /* id → 已尝试次数：失败项下一轮再试，不再"领之前就记成已领" */
-  var failedMap = {}; /* id → { id, label, reason }：领失败且还没领到的项 */
+  var failedMap = {}; /* id → { id, label, reason } */
+  ctx.unconfirmedDebris = ctx.unconfirmedDebris || {};
+  for (var unknownId in ctx.unconfirmedDebris) if (Object.prototype.hasOwnProperty.call(ctx.unconfirmedDebris, unknownId)) failedMap[unknownId] = ctx.unconfirmedDebris[unknownId];
   var maxAttempts = 3;
   var debrisCount = 0,
     lotteryCount = 0,
@@ -1243,7 +1247,7 @@ async function zeekrClaimAll(ctx, cfg) {
   while (true) {
     round++;
     var got = await zeekrGetUncollected(ctx);
-    var d = fresh(got.debrisList);
+    var d = fresh(got.debrisList).filter(function (item) { return !Object.prototype.hasOwnProperty.call(ctx.unconfirmedDebris, item.id); });
     var w = fresh(got.walkList);
     var g = fresh(got.integralList);
     var l = fresh(got.lotteryList);

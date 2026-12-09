@@ -2,7 +2,7 @@
 new Env("极氪签到·早间场");
 cron: 10 8 * * *
 10 8 * * * zeekr_0810_all.js
-青龙订阅适配 v3.5.0；默认时区 UTC+8。
+青龙订阅适配 v3.5.1；默认时区 UTC+8。
 生成文件，请勿直接修改；时间在青龙定时任务中编辑。
 */
 /**
@@ -23,7 +23,7 @@ cron: 10 8 * * *
  *      ZEEKR_TAG   = 凌晨场              ← 只影响通知标题
  *      ZEEKR_POLL  = 0                  ← 1 = 脚本内轮询领光（需放宽任务超时）
  *      ZEEKR_STEPS = 15000-25000        ← 可选；默认每轮随机，off 跳过步数上报
- *      ZEEKR_WALKTHRESHOLD = 2000      ← 能量积攒门槛；0/off 关闭，跨天有效期待验证
+ *      ZEEKR_WALKTHRESHOLD = 0         ← 默认不积攒；设为 2000 可开启，跨天有效期待验证
  *      ZEEKR_APPVER= 4.9.33             ← 可选，跳过 iTunes 版本查询
  *      ZEEKR_NOTIFY= 0                  ← 可选，关闭通知
  *      ZEEKR_NOTIFY_STYLE = image       ← Telegram 图片（默认）；text 切换为原文字通知
@@ -52,7 +52,7 @@ var ZEEKR_QL_SCHEDULE = {"mode": "all", "tag": "早间场"};
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.5.0";
+var ZEEKR_PORT_VERSION = "3.5.1";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCz09z6e9WOcNq+nUMX8Vq1Xe2EmJxuR3XbturefioF)E(Fl";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -481,7 +481,7 @@ function zeekrLoadConfig(RT) {
     max: parseInt(str("MAX", "600"), 10) || 600,
     appver: str("APPVER", ""),
     forceLike: str("LIKE", "0") === "1",
-    walkThreshold: zeekrWalkThreshold(str("WALKTHRESHOLD", "2000")),
+    walkThreshold: zeekrWalkThreshold(str("WALKTHRESHOLD", "0")),
     notify: str("NOTIFY", "1") !== "0",
     verbose: str("VERBOSE", "0") === "1",
   };
@@ -1216,7 +1216,7 @@ async function zeekrClaimAll(ctx, cfg) {
     round = 0,
     lastClaimAt = 0;
   var conclusion = "";
-  var deferredNote = "", carbonState = null, threshold = cfg.walkThreshold == null ? 2000 : cfg.walkThreshold;
+  var deferredNote = "", carbonState = null, threshold = cfg.walkThreshold == null ? 0 : cfg.walkThreshold;
   var fresh = function (list) {
     var out = [];
     for (var i = 0; i < list.length; i++)

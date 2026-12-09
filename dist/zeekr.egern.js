@@ -25,7 +25,7 @@
  *
  * 参数：MODE=all|sign|claim  POLL=0|1  WAITS=45,60,75  SETTLE=180  MAX=600
  *       STEPS=10000|off  TAG=场次  LIKE=1  NOTIFY=0  VERBOSE=1  APPVER=4.9.33
- * 其他参数：WALKTHRESHOLD=2000（积攒门槛，0/off 关闭）；球能否跨天和有效期仍待验证。
+ * 其他参数：WALKTHRESHOLD=0（默认不积攒）；设置 2000 可按门槛积攒，跨天有效期待验证。
  *       （前缀 ZEEKR_ 可有可无，大小写不敏感）
  */
 
@@ -37,7 +37,7 @@
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.5.0";
+var ZEEKR_PORT_VERSION = "3.5.1";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCz09z6e9WOcNq+nUMX8Vq1Xe2EmJxuR3XbturefioF)E(Fl";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -466,7 +466,7 @@ function zeekrLoadConfig(RT) {
     max: parseInt(str("MAX", "600"), 10) || 600,
     appver: str("APPVER", ""),
     forceLike: str("LIKE", "0") === "1",
-    walkThreshold: zeekrWalkThreshold(str("WALKTHRESHOLD", "2000")),
+    walkThreshold: zeekrWalkThreshold(str("WALKTHRESHOLD", "0")),
     notify: str("NOTIFY", "1") !== "0",
     verbose: str("VERBOSE", "0") === "1",
   };
@@ -1201,7 +1201,7 @@ async function zeekrClaimAll(ctx, cfg) {
     round = 0,
     lastClaimAt = 0;
   var conclusion = "";
-  var deferredNote = "", carbonState = null, threshold = cfg.walkThreshold == null ? 2000 : cfg.walkThreshold;
+  var deferredNote = "", carbonState = null, threshold = cfg.walkThreshold == null ? 0 : cfg.walkThreshold;
   var fresh = function (list) {
     var out = [];
     for (var i = 0; i < list.length; i++)

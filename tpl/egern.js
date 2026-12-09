@@ -25,7 +25,7 @@
  *
  * 参数：MODE=all|sign|claim  POLL=0|1  WAITS=45,60,75  SETTLE=180  MAX=600
  *       STEPS=10000|off  TAG=场次  LIKE=1  NOTIFY=0  VERBOSE=1  APPVER=4.9.33
- * 其他参数：WALKTHRESHOLD=2000（积攒门槛，0/off 关闭）；球能否跨天和有效期仍待验证。
+ * 其他参数：WALKTHRESHOLD=0（默认不积攒）；设置 2000 可按门槛积攒，跨天有效期待验证。
  *       （前缀 ZEEKR_ 可有可无，大小写不敏感）
  */
 

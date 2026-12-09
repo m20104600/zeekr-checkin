@@ -4,7 +4,7 @@
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.5.0";
+var ZEEKR_PORT_VERSION = "3.5.1";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "__ZEEKR_SECRET__";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -433,7 +433,7 @@ function zeekrLoadConfig(RT) {
     max: parseInt(str("MAX", "600"), 10) || 600,
     appver: str("APPVER", ""),
     forceLike: str("LIKE", "0") === "1",
-    walkThreshold: zeekrWalkThreshold(str("WALKTHRESHOLD", "2000")),
+    walkThreshold: zeekrWalkThreshold(str("WALKTHRESHOLD", "0")),
     notify: str("NOTIFY", "1") !== "0",
     verbose: str("VERBOSE", "0") === "1",
   };
@@ -1168,7 +1168,7 @@ async function zeekrClaimAll(ctx, cfg) {
     round = 0,
     lastClaimAt = 0;
   var conclusion = "";
-  var deferredNote = "", carbonState = null, threshold = cfg.walkThreshold == null ? 2000 : cfg.walkThreshold;
+  var deferredNote = "", carbonState = null, threshold = cfg.walkThreshold == null ? 0 : cfg.walkThreshold;
   var fresh = function (list) {
     var out = [];
     for (var i = 0; i < list.length; i++)

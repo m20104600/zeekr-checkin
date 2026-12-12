@@ -19,6 +19,11 @@ test('account isolation, duplicate receipts, UTC+8 month rollover',t=>{
  const a=x.zeekrQLMonthlySummary('123',now),b=x.zeekrQLMonthlySummary('456',now),c=x.zeekrQLMonthlySummary('123',next);
  assert.deepEqual([a.sign,a.seven,a.unknownIntegral,a.unknownSeven,a.invalid],[1,5,3,1,0]);
  assert.deepEqual([b.sign,b.seven],[2,0]);assert.deepEqual([c.sign,c.seven],[0,0]);
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../parts/qinglong_chart_notify.js'),'utf8'),x);
+ x.zeekrQLCompact=()=>'';
+ assert.equal(x.zeekrQLChartRows(1,'A',{result:{integralVal:0}},a).extreme,9);
+ assert.equal(x.zeekrQLChartRows(2,'B',{result:{integralVal:0}},b).extreme,2);
+ assert.equal(x.zeekrQLChartRows(1,'A',{result:{integralVal:0}},c).extreme,0);
  assert.throws(()=>x.zeekrQLMonthlyRecord('123',{id:'',kind:'seven',prize:'5Kr'},now));
  assert.throws(()=>x.zeekrQLMonthlyRecord('123',{id:'x',kind:'integral',value:-1},now));
  assert.throws(()=>x.zeekrQLMonthlySummary('../bad',now));

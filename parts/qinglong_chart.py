@@ -26,7 +26,7 @@ d.rounded_rectangle((70,45,1730,235),radius=30,fill='#14233b',outline='#294463',
 text((112,78),fit('ZEEKR · '+spec.get('tag','签到'),1300,54),54)
 text((112,157),fit(spec.get('time','')+'  /  '+str(spec.get('total',len(rows)))+' 个账号',1300,30),30,'#99abc3')
 if spec.get('pages',1)>1:text((1680,100),f"{spec['page']}/{spec['pages']}",28,'#7be5d6',anchor='ra')
-panels=[('碎片 · 本次确认领取','frag','个','#55dccc'),('能量 · 本次确认领取','energy','g','#69adff'),('极值 · 本次确认领取','extreme','KR','#c899ff'),('七日极值 · 本月脚本记录','week','KR','#ffc47d')]
+panels=[('碎片 · 本次确认领取','frag','个','#55dccc'),('能量 · 本次确认领取','energy','g','#69adff'),('极值 · 本月脚本累计','extreme','KR','#c899ff'),('七日极值 · 本月脚本记录','week','KR','#ffc47d')]
 for row,(title,key,unit,color) in enumerate(panels):
     top=265+row*405
     d.rounded_rectangle((70,top,1730,top+380),radius=26,fill='#142035',outline='#253b56',width=2)
@@ -47,10 +47,10 @@ for row,(title,key,unit,color) in enumerate(panels):
         text((int(xc),y0-h-32),'?' if isunknown else str(val),24,'#ffbd77' if isunknown else '#d6e5f8',anchor='ma')
         text((int(xc),y0+12),f"{a['index']:02d}",22,'#9db2cc',anchor='ma')
         text((int(xc),y0+49),fit(a.get('name') or '账号',stride-8,19),19,'#b5c4d7',anchor='ma')
-        if key=='week' and a.get('week_unknown'):text((int(xc),top+88),'*',26,'#ffbd77',anchor='ma')
+        if (key=='week' and a.get('week_unknown')) or (key=='extreme' and a.get('extreme_unknown')):text((int(xc),top+88),'*',26,'#ffbd77',anchor='ma')
     if vals and max(vals)==0 and len(vals)==len(rows):text((1660,top+77),'均为 0',23,'#829ab5',anchor='ra')
 text((105,1900),'? = 数据未确认或不可用，不按 0 统计；* = 七日奖励另有未识别项。',25,'#ffcd99')
-text((105,1940),'七日极值是本月脚本记录，不代表本场新增；完整明细和异常请看青龙日志。',24,'#b4c6dc')
+text((105,1940),'本月累计含七日极值，仅统计脚本记录；每月1日重置，详情请看青龙日志。',24,'#b4c6dc')
 if alerts:
     d.rounded_rectangle((70,1980,1730,H-30),radius=26,fill='#142035',outline='#253b56',width=2)
     text((105,1998),'待处理与提醒（详情见青龙日志）',30,'#ffcd99')

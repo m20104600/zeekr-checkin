@@ -8,8 +8,11 @@ function zeekrQLChartRows(index, nickname, r, monthly) {
     return s.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 120);
   });
   function value(k) { return detail && Number.isFinite(detail[k]) && detail[k] >= 0 ? detail[k] : null; }
+  var fields = ['sign','milestone','birthday','seven','unknownIntegral'];
+  var validMonthly = monthly && !monthly.invalid && fields.every(function (k) { return Number.isSafeInteger(monthly[k]) && monthly[k] >= 0; });
+  var extreme = validMonthly ? fields.reduce(function (sum, k) { return sum + monthly[k]; }, 0) : null;
   return {index:index, name:nickname || ('账号 '+index), frag:unconfirmed ? null : value('debrisCount'),
-    energy:value('walkVal'), extreme:value('integralVal'),
+    energy:value('walkVal'), extreme:extreme, extreme_unknown:!!(validMonthly && monthly.unknownSeven),
     week:monthly && !monthly.invalid ? monthly.seven : null,
     week_unknown:!!(monthly && monthly.unknownSeven), alerts:alerts};
 }

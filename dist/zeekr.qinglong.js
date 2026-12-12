@@ -45,7 +45,7 @@ var ZEEKR_QL_SCHEDULE = null;
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.5.3";
+var ZEEKR_PORT_VERSION = "3.5.4";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCz09z6e9WOcNq+nUMX8Vq1Xe2EmJxuR3XbturefioF)E(Fl";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -1002,7 +1002,13 @@ async function zeekrClaimDebris(ctx, debrisList) {
   var failed = [];
   for (var i = 0; i < data.data.length; i++) {
     var r = data.data[i], item = debrisList[i], why = zeekrFailReason(r, data.msg || "");
-    if (r && r.success === true) claimed.push(zeekrDebrisName(r));
+    if (r && r.success === true) {
+      claimed.push(zeekrDebrisName(r));
+      if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
+        try { await ctx.RT.monthlyReward({kind:"debris", id:String(item.id || "")}); }
+        catch (e) { ctx.out("⚠️ 本月碎片统计记录失败，请查看青龙存储权限"); }
+      }
+    }
     else if (!r || r.success !== false || /处理中|请勿重复|已核销/.test(why)) failed.push(markUnknown(item, "批量单项状态不明"));
     else pending.push({ item: item, reason: why });
   }
@@ -1025,6 +1031,10 @@ async function zeekrClaimDebris(ctx, debrisList) {
         if (arr[q] && arr[q].success) {
           anyOk = true;
           claimed.push(zeekrDebrisName(arr[q]));
+          if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
+            try { await ctx.RT.monthlyReward({kind:"debris", id:String(it.id || "")}); }
+            catch (e) { ctx.out("⚠️ 本月碎片统计记录失败，请查看青龙存储权限"); }
+          }
         }
       }
     }
@@ -1063,7 +1073,7 @@ async function zeekrClaimSevenDayLottery(ctx, lotteryList) {
           data.data.invoice.materialSnapshot.name) ||
         "七日连签奖励";
       claimed.push(prize);
-      if (typeof ctx.RT.monthlyReward === "function") {
+      if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
         try { await ctx.RT.monthlyReward({ kind: "seven", id: String(item.id || ""), prize: String(prize) }); }
         catch (e) { ctx.out("⚠️ 本月极值统计记录失败，请查看青龙存储权限"); }
       }
@@ -1156,7 +1166,7 @@ async function zeekrClaimIntegral(ctx, integralList) {
     });
     if (data.code === "000000") {
       total += val;
-      if (typeof ctx.RT.monthlyReward === "function") {
+      if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
         try { await ctx.RT.monthlyReward({ kind: "integral", id: String(it.id || ""), value: val,
           source: [it.sourceId, it.sceneRemark, it.sceneCode, it.eventCode].filter(Boolean).join(" ") }); }
         catch (e) { ctx.out("⚠️ 本月极值统计记录失败，请查看青龙存储权限"); }
@@ -1585,6 +1595,10 @@ async function zeekrMain(RT) {
   } else {
     ctx.out("🎉 全部完成！");
   }
+  if (typeof RT.monthlyOfficial === "function" && !ctx.authDead) {
+    try { await RT.monthlyOfficial(ctx); }
+    catch (e) { RT.log("[极氪签到] ⚠️ 官方月度明细查询失败，图片显示未获取"); }
+  }
   send();
   return { ok: ctx.ok, lines: lines, result: res };
   } catch (err) {
@@ -1598,22 +1612,19 @@ async function zeekrMain(RT) {
 }
 
 /* Qinglong-only chart/photo delivery. Injected at build time. */
-var ZEEKR_QL_CHART_SOURCE = "#!/usr/bin/env python3\n\"\"\"Qinglong chart renderer: JSON on stdin, PNG on stdout; no network access.\"\"\"\nimport sys, os, json, math\nfrom PIL import Image, ImageDraw, ImageFont\nspec=json.load(sys.stdin)\nrows=spec['accounts']\nif not rows or len(rows)>14: raise ValueError('invalid page size')\nfont=os.environ.get('ZEEKR_CHART_FONT','/ql/data/scripts/.zeekr-chart-runtime/font.ttf')\nif not os.path.isfile(font): raise RuntimeError('chart font missing')\ncache={}\ndef F(n):\n    if n not in cache:\n        face=ImageFont.truetype(font,n)\n        try: face.set_variation_by_name('Medium')\n        except (OSError, ValueError, AttributeError): pass\n        cache[n]=face\n    return cache[n]\nW,H=1800,2000\nim=Image.new('RGB',(W,H),'#f2f5fa'); d=ImageDraw.Draw(im)\ndef text(pos,s,size=30,fill='#17243b',anchor=None,stroke=0):\n    d.text(pos,str(s),font=F(size),fill=fill,anchor=anchor,stroke_width=stroke,stroke_fill=fill)\ndef fit(s,width,size):\n    s=str(s)\n    if d.textlength(s,font=F(size))<=width: return s\n    while s and d.textlength(s+'\u2026',font=F(size))>width: s=s[:-1]\n    return s+'\u2026'\nfor dy in (7,4): d.rounded_rectangle((60,38+dy,1740,222+dy),radius=28,fill='#e3eaf3')\nd.rounded_rectangle((60,38,1740,222),radius=28,fill='white',outline='#dce5f0',width=2)\nd.rounded_rectangle((99,80,170,151),radius=20,fill='#315ee7')\ntext((134,90),'Z',46,'white',anchor='ma')\ntext((195,70),'ZEEKR',49,'#14233a',stroke=1)\ntext((195,139),fit('\u7b7e\u5230\u62a5\u544a \u00b7 '+spec.get('tag','\u7b7e\u5230'),900,31),31,'#41516b')\ntext((1698,89),fit(spec.get('time',''),1000,30),30,'#31425c',anchor='ra')\ncount=str(spec.get('total',len(rows)))+' \u4e2a\u8d26\u53f7'\nif spec.get('pages',1)>1: count+='  \u00b7  '+str(spec['page'])+'/'+str(spec['pages'])\ntext((1698,143),count,26,'#586a83',anchor='ra')\npanels=[('\u788e\u7247','\u672c\u6b21\u9886\u53d6','frag','\u4e2a','#008f82'),('\u80fd\u91cf','\u672c\u6b21\u9886\u53d6','energy','g','#2464d9'),('\u6781\u503c','\u672c\u6708\u7d2f\u8ba1','extreme','KR','#7952c7'),('\u4e03\u65e5\u6781\u503c','\u672c\u6708\u7d2f\u8ba1','week','KR','#cc761a')]\nfor row,(title,subtitle,key,unit,color) in enumerate(panels):\n    top=248+row*406\n    d.rounded_rectangle((60,top+5,1740,top+385),radius=26,fill='#e3eaf3')\n    d.rounded_rectangle((60,top,1740,top+380),radius=26,fill='white',outline='#dce5f0',width=2)\n    d.rounded_rectangle((98,top+35,108,top+76),radius=5,fill=color)\n    text((126,top+27),title,38,'#14233a',stroke=1)\n    text((126+len(title)*39,top+37),'  /  '+subtitle,27,'#53647e')\n    text((1692,top+39),'\u5355\u4f4d '+unit,25,'#53647e',anchor='ra')\n    left,right=155,1660; y0=top+238; ytop=top+112\n    vals=[a.get(key) for a in rows if isinstance(a.get(key),(int,float)) and not isinstance(a.get(key),bool) and math.isfinite(a.get(key)) and a.get(key)>=0]\n    maximum=max(vals,default=0)\n    for j in range(3):\n        y=round(y0-(y0-ytop)*j/2); d.line((left-25,y,right+25,y),fill='#dfe6ef',width=2)\n    stride=(right-left)/14\n    for i,a in enumerate(rows):\n        xc=int(left+stride*(i+.5)); val=a.get(key)\n        unknown=not isinstance(val,(int,float)) or isinstance(val,bool) or not math.isfinite(val) or val<0\n        h=0 if unknown or maximum==0 else round(110*val/maximum)\n        if h: d.rounded_rectangle((xc-23,y0-h,xc+23,y0),radius=7,fill=color)\n        elif not unknown: d.ellipse((xc-5,y0-5,xc+5,y0+5),fill='#70829a')\n        marked=(key=='week' and a.get('week_unknown')) or (key=='extreme' and a.get('extreme_unknown'))\n        label='?' if unknown else str(val)+('*' if marked else '')\n        text((xc,y0-h-32),fit(label,stride-4,30),30,'#9a4910' if unknown or marked else '#172c47',anchor='ma',stroke=1)\n        text((xc,y0+13),f\"{a['index']:02d}\",25,'#465a76',anchor='ma')\n        text((xc,y0+51),fit(a.get('name') or '\u8d26\u53f7',stride-7,24),24,'#344761',anchor='ma')\ntext((90,1902),'? \u6570\u636e\u672a\u786e\u8ba4  \u00b7  * \u4e03\u65e5\u5956\u52b1\u53e6\u6709\u672a\u8bc6\u522b\u9879',26,'#6d4c11')\ntext((90,1940),'\u6781\u503c\u4e3a\u672c\u6708\u811a\u672c\u7d2f\u8ba1\uff0c\u5305\u542b\u4e03\u65e5\u6781\u503c\uff1b\u6bcf\u6708 1 \u65e5\u91cd\u7f6e\u3002',25,'#475b76')\nim.save(sys.stdout.buffer,format='PNG',optimize=True)\n";
-function zeekrQLChartRows(index, nickname, r, monthly) {
+var ZEEKR_QL_CHART_SOURCE = "#!/usr/bin/env python3\n\"\"\"Qinglong chart renderer: JSON on stdin, PNG on stdout; no network access.\"\"\"\nimport sys, os, json, math\nfrom PIL import Image, ImageDraw, ImageFont\nspec=json.load(sys.stdin)\nrows=spec['accounts']\nif not rows or len(rows)>14: raise ValueError('invalid page size')\nfont=os.environ.get('ZEEKR_CHART_FONT','/ql/data/scripts/.zeekr-chart-runtime/font.ttf')\nif not os.path.isfile(font): raise RuntimeError('chart font missing')\ncache={}\ndef F(n):\n    if n not in cache:\n        face=ImageFont.truetype(font,n)\n        try: face.set_variation_by_name('Regular')\n        except (OSError, ValueError, AttributeError): pass\n        cache[n]=face\n    return cache[n]\nW,H=1800,2406\nim=Image.new('RGB',(W,H),'#f2f5fa'); d=ImageDraw.Draw(im)\ndef text(pos,s,size=30,fill='#17243b',anchor=None,stroke=0):\n    d.text(pos,str(s),font=F(size),fill=fill,anchor=anchor,stroke_width=stroke,stroke_fill=fill)\ndef fit(s,width,size):\n    s=str(s)\n    if d.textlength(s,font=F(size))<=width: return s\n    while s and d.textlength(s+'\u2026',font=F(size))>width: s=s[:-1]\n    return s+'\u2026'\nfor dy in (7,4): d.rounded_rectangle((60,38+dy,1740,222+dy),radius=28,fill='#e3eaf3')\nd.rounded_rectangle((60,38,1740,222),radius=28,fill='white',outline='#dce5f0',width=2)\nd.rounded_rectangle((99,80,170,151),radius=20,fill='#315ee7')\ntext((134,90),'Z',46,'white',anchor='ma')\ntext((195,70),'ZEEKR',49,'#14233a',stroke=1)\ntext((195,139),fit('\u7b7e\u5230\u62a5\u544a \u00b7 '+spec.get('tag','\u7b7e\u5230'),900,31),31,'#41516b')\ntext((1698,89),fit(spec.get('time',''),1000,30),30,'#31425c',anchor='ra')\ncount=str(spec.get('total',len(rows)))+' \u4e2a\u8d26\u53f7'\nif spec.get('pages',1)>1: count+='  \u00b7  '+str(spec['page'])+'/'+str(spec['pages'])\ntext((1698,143),count,26,'#586a83',anchor='ra')\npanels=[('\u788e\u7247','\u672c\u6708\u811a\u672c\u8bb0\u5f55','frag','\u4e2a','#008f82'),('\u80fd\u91cf','\u672c\u6b21\u9886\u53d6','energy','g','#2464d9'),('\u6781\u503c','\u672c\u6708\u5230\u8d26','extreme','KR','#7952c7'),('\u4e03\u65e5\u6781\u503c','\u672c\u6708\u5230\u8d26','week','KR','#cc761a'),('\u6781\u5206','\u672c\u6708\u5230\u8d26','points','\u5206','#bc456a')]\nfor row,(title,subtitle,key,unit,color) in enumerate(panels):\n    top=248+row*406\n    d.rounded_rectangle((60,top+5,1740,top+385),radius=26,fill='#e3eaf3')\n    d.rounded_rectangle((60,top,1740,top+380),radius=26,fill='white',outline='#dce5f0',width=2)\n    d.rounded_rectangle((98,top+35,108,top+76),radius=5,fill=color)\n    text((126,top+27),title,38,'#14233a',stroke=1)\n    text((126+len(title)*39,top+37),'  /  '+subtitle,27,'#53647e')\n    text((1692,top+39),'\u5355\u4f4d '+unit,25,'#53647e',anchor='ra')\n    left,right=155,1660; y0=top+238; ytop=top+112\n    vals=[a.get(key) for a in rows if isinstance(a.get(key),(int,float)) and not isinstance(a.get(key),bool) and math.isfinite(a.get(key)) and a.get(key)>=0]\n    maximum=max(vals,default=0)\n    for j in range(3):\n        y=round(y0-(y0-ytop)*j/2); d.line((left-25,y,right+25,y),fill='#dfe6ef',width=2)\n    stride=(right-left)/14\n    for i,a in enumerate(rows):\n        xc=int(left+stride*(i+.5)); val=a.get(key)\n        unknown=not isinstance(val,(int,float)) or isinstance(val,bool) or not math.isfinite(val) or val<0\n        h=0 if unknown or maximum==0 else round(110*val/maximum)\n        if h: d.rounded_rectangle((xc-23,y0-h,xc+23,y0),radius=7,fill=color)\n        elif not unknown: d.ellipse((xc-5,y0-5,xc+5,y0+5),fill='#70829a')\n        marked=(key=='week' and a.get('week_unknown')) or (key=='extreme' and a.get('extreme_unknown'))\n        label='?' if unknown else str(val)+('*' if marked else '')\n        label=fit(label,stride-4,30)\n        bounds=d.textbbox((0,0),label,font=F(30))\n        lx=xc-d.textlength(label,font=F(30))/2\n        ly=y0-h-12-bounds[3]\n        text((int(lx),int(ly)),label,30,'#9a4910' if unknown or marked else '#172c47')\n        text((xc,y0+13),f\"{a['index']:02d}\",25,'#465a76',anchor='ma')\n        text((xc,y0+51),fit(a.get('name') or '\u8d26\u53f7',stride-7,24),24,'#344761',anchor='ma')\ntext((90,2308),'? = \u6570\u636e\u672a\u83b7\u53d6\uff1b\u788e\u7247\u4ece\u65b0\u7248\u672c\u5f00\u59cb\u8bb0\u5f55\uff0c\u5386\u53f2\u53ef\u80fd\u4e0d\u5b8c\u6574\u3002',26,'#6d4c11')\ntext((90,2346),'\u6781\u503c\u4e0e\u6781\u5206\u4e3a\u5b98\u65b9\u672c\u6708\u5230\u8d26\uff1b\u4e03\u65e5\u6781\u503c\u5df2\u5305\u542b\u5728\u6781\u503c\u603b\u6570\u4e2d\u3002',25,'#475b76')\nim.save(sys.stdout.buffer,format='PNG',optimize=True)\n";
+function zeekrQLChartRows(index, nickname, r, monthly, official) {
   var detail = r && r.result;
-  var unconfirmed = !!(detail && Array.isArray(detail.failed) && detail.failed.some(function (x) { return x && x.unconfirmed; }));
   var compact = zeekrQLCompact(r);
   var alerts = compact.split('\n').filter(function (s) { return /^[⚠❌⛔]/u.test(s) || /^📋 待完成/.test(s); }).map(function (s) {
     return s.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 120);
   });
   function value(k) { return detail && Number.isFinite(detail[k]) && detail[k] >= 0 ? detail[k] : null; }
-  var fields = ['sign','milestone','birthday','seven','unknownIntegral'];
-  var validMonthly = monthly && !monthly.invalid && fields.every(function (k) { return Number.isSafeInteger(monthly[k]) && monthly[k] >= 0; });
-  var extreme = validMonthly ? fields.reduce(function (sum, k) { return sum + monthly[k]; }, 0) : null;
-  return {index:index, name:nickname || ('账号 '+index), frag:unconfirmed ? null : value('debrisCount'),
-    energy:value('walkVal'), extreme:extreme, extreme_unknown:!!(validMonthly && monthly.unknownSeven),
-    week:monthly && !monthly.invalid ? monthly.seven : null,
-    week_unknown:!!(monthly && monthly.unknownSeven), alerts:alerts};
+  var validMonthly = monthly && !monthly.invalid && Number.isSafeInteger(monthly.debris) && monthly.debris >= 0;
+  var e = official && official.extreme, p = official && official.points;
+  return {index:index, name:nickname || ('账号 '+index), frag:validMonthly ? monthly.debris : null,
+    energy:value('walkVal'), extreme:e ? e.total : null, week:e ? e.seven : null,
+    points:p ? p.total : null, alerts:alerts};
 }
 function zeekrQLRenderChart(spec) {
   var cp = require('child_process'), path = require('path');
@@ -1936,9 +1947,10 @@ function zeekrQLMonthlyDir(accountId, now) {
 }
 function zeekrQLMonthlyRecord(accountId, receipt, now) {
   var fs = require("fs"), path = require("path"), crypto = require("crypto");
-  if (!receipt || !receipt.id || !/^(integral|seven)$/.test(receipt.kind)) throw new Error("invalid reward receipt");
+  if (!receipt || !receipt.id || !/^(integral|seven|debris)$/.test(receipt.kind)) throw new Error("invalid reward receipt");
   var kind, amount = 0;
-  if (receipt.kind === "integral") {
+  if (receipt.kind === "debris") { kind = "debris"; amount = 1; }
+  else if (receipt.kind === "integral") {
     amount = Number(receipt.value);
     if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000000) throw new Error("invalid reward amount");
     // User-provided reward rules: carbon-ball 1 KR is the monthly daily
@@ -1968,14 +1980,15 @@ function zeekrQLMonthlyRecord(accountId, receipt, now) {
 }
 function zeekrQLMonthlySummary(accountId, now) {
   var fs = require("fs"), path = require("path"), dir = zeekrQLMonthlyDir(accountId, now);
-  var summary = { sign: 0, dailyEstimate: 0, milestone: 0, birthday: 0, seven: 0, unknownIntegral: 0, unknownSeven: 0, invalid: 0 };
+  var summary = { debris: 0, sign: 0, dailyEstimate: 0, milestone: 0, birthday: 0, seven: 0, unknownIntegral: 0, unknownSeven: 0, invalid: 0 };
   var names;
   try { names = fs.readdirSync(dir); } catch (e) { if (e.code === "ENOENT") return summary; throw e; }
   names.filter(function (name) { return /^[0-9a-f]{64}\.json$/.test(name); }).forEach(function (name) {
     try {
       var row = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
       if (!row || !Number.isSafeInteger(row.amount) || row.amount < 0 || row.amount > 1000000) throw new Error("invalid record");
-      if (row.kind === "sign") summary.sign += row.amount;
+      if (row.kind === "debris" && row.amount === 1) summary.debris += 1;
+      else if (row.kind === "sign") summary.sign += row.amount;
       else if (row.kind === "daily_estimate" && row.amount === 1) summary.sign += 1; // v3.3.8 unlabelled one-KR receipt
       else if (row.kind === "daily_estimate") summary.unknownIntegral += row.amount;
       else if (row.kind === "milestone") summary.milestone += row.amount;
@@ -1987,6 +2000,63 @@ function zeekrQLMonthlySummary(accountId, now) {
     } catch (e) { summary.invalid++; }
   });
   return summary;
+}
+// Read-only official reward ledger; never combine with local receipt totals.
+async function zeekrQLOfficialLedger(ctx, type, now) {
+  var extreme = type === "extreme", month = zeekrQLMonth(now), pageSize = 20, deadline = Date.now() + 15000;
+  var path = extreme ? "/zeekrlife-mp-integral/v1/zeekr/toc/account/zgreen/zeekr/details" : "/zeekrlife-mp-integral/v2/integral/toc/zgreen/detail";
+  async function fetchPage(n) {
+    var body = extreme ? {pageNum:n,pageSize:pageSize} : {pageNo:n,pageSize:pageSize};
+    var remaining=deadline-Date.now();
+    if (remaining <= 0) throw new Error("ledger timeout");
+    var response = await zeekrRequest(ctx,path,"POST",body,Math.min(5000,remaining));
+    if (!response || response.code !== "000000" || !response.data) throw new Error("ledger unavailable");
+    var p = extreme ? response.data.page : response.data;
+    if (!p || !Array.isArray(p.list) || !/^\d+$/.test(String(p.total)) || !/^\d+$/.test(String(p.pages))) throw new Error("invalid ledger page");
+    var total=Number(p.total), pages=Number(p.pages);
+    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(pages) || pages < 0 || pages > 100) throw new Error("invalid ledger page");
+    return {list:p.list,total:total,pages:pages};
+  }
+  var first=await fetchPage(1), pages=first.pages, rows=first.list.slice();
+  if (pages === 0 && (first.total !== 0 || rows.length !== 0)) throw new Error("invalid empty ledger");
+  for (var n=2;n<=pages;n++) {
+    var next=await fetchPage(n);
+    if (next.total !== first.total || next.pages !== pages) throw new Error("ledger changed during paging");
+    rows=rows.concat(next.list);
+  }
+  if (rows.length !== first.total) throw new Error("incomplete ledger");
+  if (pages > 1) {
+    var check=await fetchPage(1);
+    if (check.total !== first.total || check.pages !== first.pages || JSON.stringify(check.list) !== JSON.stringify(first.list)) throw new Error("ledger changed during paging");
+  }
+  var out={total:0,active:0,seven:0,fragment:0,birthday:0,koi:0,other:0};
+  rows.forEach(function (r) {
+    var date=String(r.businessTime || "");
+    if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(date)) throw new Error("invalid ledger date");
+    if (date.slice(0,7) !== month) return;
+    var flow=extreme ? String(r.flowType) : String(r.flowType && r.flowType.code);
+    if (flow !== "1") return;
+    var amount=Number(extreme ? r.zeekrValue : r.integralValue);
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000000 || typeof r.eventName !== "string") throw new Error("invalid ledger entry");
+    out.total+=amount;
+    if (extreme && r.eventName === "Z-Green活跃") out.active+=amount;
+    else if (extreme && /(?:7天|七天|七日).*盲盒/.test(r.eventName)) out.seven+=amount;
+    else if (!extreme && r.eventName === "集碎片赢好礼") out.fragment+=amount;
+    else if (!extreme && r.eventName === "生日彩蛋") out.birthday+=amount;
+    else if (!extreme && r.eventName === "锦鲤泡泡极分发放") out.koi+=amount;
+    else out.other+=amount;
+  });
+  return out;
+}
+async function zeekrQLOfficialSummary(ctx) {
+  var result={extreme:null,points:null};
+  try { result.extreme=await zeekrQLOfficialLedger(ctx,"extreme"); }
+  catch (e) { console.log("[极氪签到] ⚠️ 官方极值明细查询失败"); }
+  if (!ctx.authDead) {
+    try { result.points=await zeekrQLOfficialLedger(ctx,"points"); }
+    catch (e) { console.log("[极氪签到] ⚠️ 官方极分明细查询失败"); }
+  }
+  return result;
 }
 function zeekrQLMonthlyText(accountId) {
   try {
@@ -2129,6 +2199,7 @@ function zeekrQLBaseEnv() {
     var identity = zeekrQLIdentity(account.raw);
     if (tokens.length) env.ZEEKR_TOKEN = account.raw;
     else env.ZEEKR_VAL = account.raw;
+    var official = null;
     var RT = {
       platform: "青龙",
       tokenHint:
@@ -2136,6 +2207,7 @@ function zeekrQLBaseEnv() {
       env: env,
       http: zeekrQLHttp,
       monthlyReward: function (receipt) { zeekrQLMonthlyRecord(identity.accountId, receipt); },
+      monthlyOfficial: async function (ctx) { official = await zeekrQLOfficialSummary(ctx); },
       notify: null, // 多个账号合并成一条通知，最后统一发
       log: function (m) {
         console.log(m);
@@ -2161,10 +2233,12 @@ function zeekrQLBaseEnv() {
       zeekrQLDisplayText(nicknames[originalPosition]) || identity.nickname;
     var detail = [identity.accountId, nickname].filter(function (s) { return !!s; }).join(" ");
     var label = "【账号 " + (i + 1) + "/" + count + (detail ? " · " + detail : "") + "】\n";
-    blocks.push(label + zeekrQLCompact(r) + "\n" + zeekrQLMonthlyText(identity.accountId));
+    var officialText = official && official.extreme ? "📊 官方极值：" + official.extreme.total + " KR（活跃 " + official.extreme.active + " · 盲盒 " + official.extreme.seven + " · 其他 " + official.extreme.other + "）" : "⚠️ 官方极值明细未获取";
+    officialText += official && official.points ? "\n📊 官方极分：" + official.points.total + "（碎片 " + official.points.fragment + " · 生日 " + official.points.birthday + " · 锦鲤 " + official.points.koi + " · 其他 " + official.points.other + "）" : "\n⚠️ 官方极分明细未获取";
+    blocks.push(label + zeekrQLCompact(r) + "\n" + officialText);
     var monthly = null;
     try { monthly = zeekrQLMonthlySummary(identity.accountId); } catch (e) {}
-    chartRows.push(zeekrQLChartRows(i + 1, nickname, r, monthly));
+    chartRows.push(zeekrQLChartRows(i + 1, nickname, r, monthly, official));
   }
 
   var tag = String(

@@ -1,20 +1,17 @@
 /* Qinglong-only chart/photo delivery. Injected at build time. */
 var ZEEKR_QL_CHART_SOURCE = /*__QL_CHART__*/null;
-function zeekrQLChartRows(index, nickname, r, monthly) {
+function zeekrQLChartRows(index, nickname, r, monthly, official) {
   var detail = r && r.result;
-  var unconfirmed = !!(detail && Array.isArray(detail.failed) && detail.failed.some(function (x) { return x && x.unconfirmed; }));
   var compact = zeekrQLCompact(r);
   var alerts = compact.split('\n').filter(function (s) { return /^[⚠❌⛔]/u.test(s) || /^📋 待完成/.test(s); }).map(function (s) {
     return s.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 120);
   });
   function value(k) { return detail && Number.isFinite(detail[k]) && detail[k] >= 0 ? detail[k] : null; }
-  var fields = ['sign','milestone','birthday','seven','unknownIntegral'];
-  var validMonthly = monthly && !monthly.invalid && fields.every(function (k) { return Number.isSafeInteger(monthly[k]) && monthly[k] >= 0; });
-  var extreme = validMonthly ? fields.reduce(function (sum, k) { return sum + monthly[k]; }, 0) : null;
-  return {index:index, name:nickname || ('账号 '+index), frag:unconfirmed ? null : value('debrisCount'),
-    energy:value('walkVal'), extreme:extreme, extreme_unknown:!!(validMonthly && monthly.unknownSeven),
-    week:monthly && !monthly.invalid ? monthly.seven : null,
-    week_unknown:!!(monthly && monthly.unknownSeven), alerts:alerts};
+  var validMonthly = monthly && !monthly.invalid && Number.isSafeInteger(monthly.debris) && monthly.debris >= 0;
+  var e = official && official.extreme, p = official && official.points;
+  return {index:index, name:nickname || ('账号 '+index), frag:validMonthly ? monthly.debris : null,
+    energy:value('walkVal'), extreme:e ? e.total : null, week:e ? e.seven : null,
+    points:p ? p.total : null, alerts:alerts};
 }
 function zeekrQLRenderChart(spec) {
   var cp = require('child_process'), path = require('path');

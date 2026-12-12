@@ -311,9 +311,10 @@ function zeekrQLMonthlyDir(accountId, now) {
 }
 function zeekrQLMonthlyRecord(accountId, receipt, now) {
   var fs = require("fs"), path = require("path"), crypto = require("crypto");
-  if (!receipt || !receipt.id || !/^(integral|seven)$/.test(receipt.kind)) throw new Error("invalid reward receipt");
+  if (!receipt || !receipt.id || !/^(integral|seven|debris)$/.test(receipt.kind)) throw new Error("invalid reward receipt");
   var kind, amount = 0;
-  if (receipt.kind === "integral") {
+  if (receipt.kind === "debris") { kind = "debris"; amount = 1; }
+  else if (receipt.kind === "integral") {
     amount = Number(receipt.value);
     if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000000) throw new Error("invalid reward amount");
     // User-provided reward rules: carbon-ball 1 KR is the monthly daily
@@ -343,14 +344,15 @@ function zeekrQLMonthlyRecord(accountId, receipt, now) {
 }
 function zeekrQLMonthlySummary(accountId, now) {
   var fs = require("fs"), path = require("path"), dir = zeekrQLMonthlyDir(accountId, now);
-  var summary = { sign: 0, dailyEstimate: 0, milestone: 0, birthday: 0, seven: 0, unknownIntegral: 0, unknownSeven: 0, invalid: 0 };
+  var summary = { debris: 0, sign: 0, dailyEstimate: 0, milestone: 0, birthday: 0, seven: 0, unknownIntegral: 0, unknownSeven: 0, invalid: 0 };
   var names;
   try { names = fs.readdirSync(dir); } catch (e) { if (e.code === "ENOENT") return summary; throw e; }
   names.filter(function (name) { return /^[0-9a-f]{64}\.json$/.test(name); }).forEach(function (name) {
     try {
       var row = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
       if (!row || !Number.isSafeInteger(row.amount) || row.amount < 0 || row.amount > 1000000) throw new Error("invalid record");
-      if (row.kind === "sign") summary.sign += row.amount;
+      if (row.kind === "debris" && row.amount === 1) summary.debris += 1;
+      else if (row.kind === "sign") summary.sign += row.amount;
       else if (row.kind === "daily_estimate" && row.amount === 1) summary.sign += 1; // v3.3.8 unlabelled one-KR receipt
       else if (row.kind === "daily_estimate") summary.unknownIntegral += row.amount;
       else if (row.kind === "milestone") summary.milestone += row.amount;
@@ -362,6 +364,63 @@ function zeekrQLMonthlySummary(accountId, now) {
     } catch (e) { summary.invalid++; }
   });
   return summary;
+}
+// Read-only official reward ledger; never combine with local receipt totals.
+async function zeekrQLOfficialLedger(ctx, type, now) {
+  var extreme = type === "extreme", month = zeekrQLMonth(now), pageSize = 20, deadline = Date.now() + 15000;
+  var path = extreme ? "/zeekrlife-mp-integral/v1/zeekr/toc/account/zgreen/zeekr/details" : "/zeekrlife-mp-integral/v2/integral/toc/zgreen/detail";
+  async function fetchPage(n) {
+    var body = extreme ? {pageNum:n,pageSize:pageSize} : {pageNo:n,pageSize:pageSize};
+    var remaining=deadline-Date.now();
+    if (remaining <= 0) throw new Error("ledger timeout");
+    var response = await zeekrRequest(ctx,path,"POST",body,Math.min(5000,remaining));
+    if (!response || response.code !== "000000" || !response.data) throw new Error("ledger unavailable");
+    var p = extreme ? response.data.page : response.data;
+    if (!p || !Array.isArray(p.list) || !/^\d+$/.test(String(p.total)) || !/^\d+$/.test(String(p.pages))) throw new Error("invalid ledger page");
+    var total=Number(p.total), pages=Number(p.pages);
+    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(pages) || pages < 0 || pages > 100) throw new Error("invalid ledger page");
+    return {list:p.list,total:total,pages:pages};
+  }
+  var first=await fetchPage(1), pages=first.pages, rows=first.list.slice();
+  if (pages === 0 && (first.total !== 0 || rows.length !== 0)) throw new Error("invalid empty ledger");
+  for (var n=2;n<=pages;n++) {
+    var next=await fetchPage(n);
+    if (next.total !== first.total || next.pages !== pages) throw new Error("ledger changed during paging");
+    rows=rows.concat(next.list);
+  }
+  if (rows.length !== first.total) throw new Error("incomplete ledger");
+  if (pages > 1) {
+    var check=await fetchPage(1);
+    if (check.total !== first.total || check.pages !== first.pages || JSON.stringify(check.list) !== JSON.stringify(first.list)) throw new Error("ledger changed during paging");
+  }
+  var out={total:0,active:0,seven:0,fragment:0,birthday:0,koi:0,other:0};
+  rows.forEach(function (r) {
+    var date=String(r.businessTime || "");
+    if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(date)) throw new Error("invalid ledger date");
+    if (date.slice(0,7) !== month) return;
+    var flow=extreme ? String(r.flowType) : String(r.flowType && r.flowType.code);
+    if (flow !== "1") return;
+    var amount=Number(extreme ? r.zeekrValue : r.integralValue);
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000000 || typeof r.eventName !== "string") throw new Error("invalid ledger entry");
+    out.total+=amount;
+    if (extreme && r.eventName === "Z-Green活跃") out.active+=amount;
+    else if (extreme && /(?:7天|七天|七日).*盲盒/.test(r.eventName)) out.seven+=amount;
+    else if (!extreme && r.eventName === "集碎片赢好礼") out.fragment+=amount;
+    else if (!extreme && r.eventName === "生日彩蛋") out.birthday+=amount;
+    else if (!extreme && r.eventName === "锦鲤泡泡极分发放") out.koi+=amount;
+    else out.other+=amount;
+  });
+  return out;
+}
+async function zeekrQLOfficialSummary(ctx) {
+  var result={extreme:null,points:null};
+  try { result.extreme=await zeekrQLOfficialLedger(ctx,"extreme"); }
+  catch (e) { console.log("[极氪签到] ⚠️ 官方极值明细查询失败"); }
+  if (!ctx.authDead) {
+    try { result.points=await zeekrQLOfficialLedger(ctx,"points"); }
+    catch (e) { console.log("[极氪签到] ⚠️ 官方极分明细查询失败"); }
+  }
+  return result;
 }
 function zeekrQLMonthlyText(accountId) {
   try {
@@ -504,6 +563,7 @@ function zeekrQLBaseEnv() {
     var identity = zeekrQLIdentity(account.raw);
     if (tokens.length) env.ZEEKR_TOKEN = account.raw;
     else env.ZEEKR_VAL = account.raw;
+    var official = null;
     var RT = {
       platform: "青龙",
       tokenHint:
@@ -511,6 +571,7 @@ function zeekrQLBaseEnv() {
       env: env,
       http: zeekrQLHttp,
       monthlyReward: function (receipt) { zeekrQLMonthlyRecord(identity.accountId, receipt); },
+      monthlyOfficial: async function (ctx) { official = await zeekrQLOfficialSummary(ctx); },
       notify: null, // 多个账号合并成一条通知，最后统一发
       log: function (m) {
         console.log(m);
@@ -536,10 +597,12 @@ function zeekrQLBaseEnv() {
       zeekrQLDisplayText(nicknames[originalPosition]) || identity.nickname;
     var detail = [identity.accountId, nickname].filter(function (s) { return !!s; }).join(" ");
     var label = "【账号 " + (i + 1) + "/" + count + (detail ? " · " + detail : "") + "】\n";
-    blocks.push(label + zeekrQLCompact(r) + "\n" + zeekrQLMonthlyText(identity.accountId));
+    var officialText = official && official.extreme ? "📊 官方极值：" + official.extreme.total + " KR（活跃 " + official.extreme.active + " · 盲盒 " + official.extreme.seven + " · 其他 " + official.extreme.other + "）" : "⚠️ 官方极值明细未获取";
+    officialText += official && official.points ? "\n📊 官方极分：" + official.points.total + "（碎片 " + official.points.fragment + " · 生日 " + official.points.birthday + " · 锦鲤 " + official.points.koi + " · 其他 " + official.points.other + "）" : "\n⚠️ 官方极分明细未获取";
+    blocks.push(label + zeekrQLCompact(r) + "\n" + officialText);
     var monthly = null;
     try { monthly = zeekrQLMonthlySummary(identity.accountId); } catch (e) {}
-    chartRows.push(zeekrQLChartRows(i + 1, nickname, r, monthly));
+    chartRows.push(zeekrQLChartRows(i + 1, nickname, r, monthly, official));
   }
 
   var tag = String(

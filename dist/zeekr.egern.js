@@ -37,7 +37,7 @@
  * 依赖注入：RT = { platform, env, http(), notify(), log(), finish() }
  * ========================================================================== */
 
-var ZEEKR_PORT_VERSION = "3.5.3";
+var ZEEKR_PORT_VERSION = "3.5.4";
 /* 签名密钥由 build.py 从本地 checkin.mjs 抽取后注入（避免密钥出现在源码/终端里被安全屏蔽器打码） */
 var ZEEKR_SECRET = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCz09z6e9WOcNq+nUMX8Vq1Xe2EmJxuR3XbturefioF)E(Fl";
 var ZEEKR_BASE = "https://api-gw-toc.zeekrlife.com";
@@ -994,7 +994,13 @@ async function zeekrClaimDebris(ctx, debrisList) {
   var failed = [];
   for (var i = 0; i < data.data.length; i++) {
     var r = data.data[i], item = debrisList[i], why = zeekrFailReason(r, data.msg || "");
-    if (r && r.success === true) claimed.push(zeekrDebrisName(r));
+    if (r && r.success === true) {
+      claimed.push(zeekrDebrisName(r));
+      if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
+        try { await ctx.RT.monthlyReward({kind:"debris", id:String(item.id || "")}); }
+        catch (e) { ctx.out("⚠️ 本月碎片统计记录失败，请查看青龙存储权限"); }
+      }
+    }
     else if (!r || r.success !== false || /处理中|请勿重复|已核销/.test(why)) failed.push(markUnknown(item, "批量单项状态不明"));
     else pending.push({ item: item, reason: why });
   }
@@ -1017,6 +1023,10 @@ async function zeekrClaimDebris(ctx, debrisList) {
         if (arr[q] && arr[q].success) {
           anyOk = true;
           claimed.push(zeekrDebrisName(arr[q]));
+          if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
+            try { await ctx.RT.monthlyReward({kind:"debris", id:String(it.id || "")}); }
+            catch (e) { ctx.out("⚠️ 本月碎片统计记录失败，请查看青龙存储权限"); }
+          }
         }
       }
     }
@@ -1055,7 +1065,7 @@ async function zeekrClaimSevenDayLottery(ctx, lotteryList) {
           data.data.invoice.materialSnapshot.name) ||
         "七日连签奖励";
       claimed.push(prize);
-      if (typeof ctx.RT.monthlyReward === "function") {
+      if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
         try { await ctx.RT.monthlyReward({ kind: "seven", id: String(item.id || ""), prize: String(prize) }); }
         catch (e) { ctx.out("⚠️ 本月极值统计记录失败，请查看青龙存储权限"); }
       }
@@ -1148,7 +1158,7 @@ async function zeekrClaimIntegral(ctx, integralList) {
     });
     if (data.code === "000000") {
       total += val;
-      if (typeof ctx.RT.monthlyReward === "function") {
+      if (ctx.RT && typeof ctx.RT.monthlyReward === "function") {
         try { await ctx.RT.monthlyReward({ kind: "integral", id: String(it.id || ""), value: val,
           source: [it.sourceId, it.sceneRemark, it.sceneCode, it.eventCode].filter(Boolean).join(" ") }); }
         catch (e) { ctx.out("⚠️ 本月极值统计记录失败，请查看青龙存储权限"); }
@@ -1576,6 +1586,10 @@ async function zeekrMain(RT) {
     ctx.out("✅ 其他任务处理完毕，能量球按积攒策略保留");
   } else {
     ctx.out("🎉 全部完成！");
+  }
+  if (typeof RT.monthlyOfficial === "function" && !ctx.authDead) {
+    try { await RT.monthlyOfficial(ctx); }
+    catch (e) { RT.log("[极氪签到] ⚠️ 官方月度明细查询失败，图片显示未获取"); }
   }
   send();
   return { ok: ctx.ok, lines: lines, result: res };

@@ -3,11 +3,12 @@ const chart=fs.readFileSync('parts/qinglong_chart_notify.js','utf8').replace('/*
 const env={...process.env,ZEEKR_CHART_FONT:'/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'};
 const s={require,Buffer,process:{env},console,Date,Math,JSON,Number,Object,Array,String,zeekrQLCompact:r=>(r&&r.lines||[]).join('\n')};vm.createContext(s);vm.runInContext(chart,s);
 const details={debrisCount:4,walkVal:2001,integralVal:2,failed:[]};
-const monthly={sign:3,milestone:5,birthday:1,seven:5,unknownIntegral:2,unknownSeven:1,invalid:0};
-let row=s.zeekrQLChartRows(1,'测试',{result:details,lines:['📋 待完成：减碳2000g']},monthly);
-assert.equal(row.frag,4);assert.equal(row.energy,2001);assert.equal(row.extreme,16);assert(row.extreme_unknown);assert.equal(row.week,5);assert(row.week_unknown);assert.equal(row.alerts.length,1);
-row=s.zeekrQLChartRows(1,'测试',{result:{...details,failed:[{unconfirmed:true}]},lines:['⚠️ 结果未确认']},monthly);assert.equal(row.frag,null);assert.equal(row.energy,2001);
-row=s.zeekrQLChartRows(1,'测试',{result:details,lines:[]},{...monthly,invalid:1});assert.equal(row.extreme,null);
-row=s.zeekrQLChartRows(1,'测试',{ok:false,lines:['❌ 失败']},null);assert.equal(row.frag,null);assert.equal(row.energy,null);assert.equal(row.extreme,null);assert.equal(row.week,null);
+const monthly={debris:4,sign:3,milestone:5,birthday:1,seven:5,unknownIntegral:2,unknownSeven:1,invalid:0};
+const official={extreme:{total:16,seven:5},points:{total:9}};
+let row=s.zeekrQLChartRows(1,'测试',{result:details,lines:['📋 待完成：减碳2000g']},monthly,official);
+assert.equal(row.frag,4);assert.equal(row.energy,2001);assert.equal(row.extreme,16);assert.equal(row.week,5);assert.equal(row.points,9);assert.equal(row.alerts.length,1);
+row=s.zeekrQLChartRows(1,'测试',{result:{...details,failed:[{unconfirmed:true}]},lines:['⚠️ 结果未确认']},monthly,official);assert.equal(row.frag,4);assert.equal(row.energy,2001);
+row=s.zeekrQLChartRows(1,'测试',{result:details,lines:[]},{...monthly,invalid:1},null);assert.equal(row.frag,null);assert.equal(row.extreme,null);
+row=s.zeekrQLChartRows(1,'测试',{ok:false,lines:['❌ 失败']},null,null);assert.equal(row.frag,null);assert.equal(row.energy,null);assert.equal(row.extreme,null);assert.equal(row.week,null);
 let png=s.zeekrQLRenderChart({tag:'离线测试',time:'2026-12-07',accounts:[row],total:1,page:1,pages:1});assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
 (async()=>{let calls=[];s.zeekrQLSendPhoto=async(png,cap)=>{calls.push(cap);return true};let rows=Array.from({length:15},(_,i)=>({...row,index:i+1}));assert(await s.zeekrQLPhotoNotify('test','测试',rows));assert.equal(calls.length,2);s.zeekrQLSendPhoto=async()=>{throw Error('network')};assert.equal(await s.zeekrQLPhotoNotify('test','测试',[row]),false);console.log('PASS: values, unknown safety, PNG, pagination, fallback')})().catch(e=>{console.error(e);process.exitCode=1});

@@ -11,11 +11,11 @@ cache={}
 def F(n):
     if n not in cache:
         face=ImageFont.truetype(font,n)
-        try: face.set_variation_by_name('Medium')
+        try: face.set_variation_by_name('Regular')
         except (OSError, ValueError, AttributeError): pass
         cache[n]=face
     return cache[n]
-W,H=1800,2000
+W,H=1800,2406
 im=Image.new('RGB',(W,H),'#f2f5fa'); d=ImageDraw.Draw(im)
 def text(pos,s,size=30,fill='#17243b',anchor=None,stroke=0):
     d.text(pos,str(s),font=F(size),fill=fill,anchor=anchor,stroke_width=stroke,stroke_fill=fill)
@@ -34,7 +34,7 @@ text((1698,89),fit(spec.get('time',''),1000,30),30,'#31425c',anchor='ra')
 count=str(spec.get('total',len(rows)))+' 个账号'
 if spec.get('pages',1)>1: count+='  ·  '+str(spec['page'])+'/'+str(spec['pages'])
 text((1698,143),count,26,'#586a83',anchor='ra')
-panels=[('碎片','本次领取','frag','个','#008f82'),('能量','本次领取','energy','g','#2464d9'),('极值','本月累计','extreme','KR','#7952c7'),('七日极值','本月累计','week','KR','#cc761a')]
+panels=[('碎片','本月脚本记录','frag','个','#008f82'),('能量','本次领取','energy','g','#2464d9'),('极值','本月到账','extreme','KR','#7952c7'),('七日极值','本月到账','week','KR','#cc761a'),('极分','本月到账','points','分','#bc456a')]
 for row,(title,subtitle,key,unit,color) in enumerate(panels):
     top=248+row*406
     d.rounded_rectangle((60,top+5,1740,top+385),radius=26,fill='#e3eaf3')
@@ -57,9 +57,13 @@ for row,(title,subtitle,key,unit,color) in enumerate(panels):
         elif not unknown: d.ellipse((xc-5,y0-5,xc+5,y0+5),fill='#70829a')
         marked=(key=='week' and a.get('week_unknown')) or (key=='extreme' and a.get('extreme_unknown'))
         label='?' if unknown else str(val)+('*' if marked else '')
-        text((xc,y0-h-32),fit(label,stride-4,30),30,'#9a4910' if unknown or marked else '#172c47',anchor='ma',stroke=1)
+        label=fit(label,stride-4,30)
+        bounds=d.textbbox((0,0),label,font=F(30))
+        lx=xc-d.textlength(label,font=F(30))/2
+        ly=y0-h-12-bounds[3]
+        text((int(lx),int(ly)),label,30,'#9a4910' if unknown or marked else '#172c47')
         text((xc,y0+13),f"{a['index']:02d}",25,'#465a76',anchor='ma')
         text((xc,y0+51),fit(a.get('name') or '账号',stride-7,24),24,'#344761',anchor='ma')
-text((90,1902),'? 数据未确认  ·  * 七日奖励另有未识别项',26,'#6d4c11')
-text((90,1940),'极值为本月脚本累计，包含七日极值；每月 1 日重置。',25,'#475b76')
+text((90,2308),'? = 数据未获取；碎片从新版本开始记录，历史可能不完整。',26,'#6d4c11')
+text((90,2346),'极值与极分为官方本月到账；七日极值已包含在极值总数中。',25,'#475b76')
 im.save(sys.stdout.buffer,format='PNG',optimize=True)

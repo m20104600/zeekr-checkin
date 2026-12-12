@@ -19,6 +19,9 @@ W,H=1800,2406
 im=Image.new('RGB',(W,H),'#f2f5fa'); d=ImageDraw.Draw(im)
 def text(pos,s,size=30,fill='#17243b',anchor=None,stroke=0):
     d.text(pos,str(s),font=F(size),fill=fill,anchor=anchor,stroke_width=stroke,stroke_fill=fill)
+def mask_name(value):
+    name=str(value or '').strip()
+    return name[0]+'**' if len(name)>1 else '*'
 def fit(s,width,size):
     s=str(s)
     if d.textlength(s,font=F(size))<=width: return s
@@ -63,7 +66,7 @@ for row,(title,subtitle,key,unit,color) in enumerate(panels):
         ly=y0-h-12-bounds[3]
         text((int(lx),int(ly)),label,30,'#9a4910' if unknown or marked else '#172c47')
         text((xc,y0+13),f"{a['index']:02d}",25,'#465a76',anchor='ma')
-        text((xc,y0+51),fit(a.get('name') or '账号',stride-7,24),24,'#344761',anchor='ma')
+        text((xc,y0+51),fit(mask_name(a.get('name')),stride-7,24),24,'#344761',anchor='ma')
 text((90,2308),'? = 数据未获取；碎片从新版本开始记录，历史可能不完整。',26,'#6d4c11')
 text((90,2346),'极值与极分为官方本月到账；七日极值已包含在极值总数中。',25,'#475b76')
 im.save(sys.stdout.buffer,format='PNG',optimize=True)

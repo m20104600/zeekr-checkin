@@ -72,6 +72,20 @@ test('generated Qinglong entry records and notifies per account',async t=>{
  assert.equal(calls.length,1);assert.equal(notices.length,1);assert.match(notices[0],/本月签到极值：1\/10/);assert.match(notices[0],/七日极值：5 KR/);
 });
 
+test('all six Qinglong sessions share per-account monthly totals and deduplicate receipts',async t=>{
+ const {dir}=setup(t), charts=[];
+ const token='Bearer x.'+Buffer.from(JSON.stringify({sub:{accountInfoDTO:{accountId:'123456789'}}})).toString('base64url')+'.y';
+ const files=['0001_all','0010_claim','0810_all','0820_claim','2130_all','2140_claim'];
+ for (let i=0;i<files.length;i++) {
+  let src=fs.readFileSync(path.join(__dirname,'../qinglong/zeekr_'+files[i]+'.js'),'utf8');
+  const at=src.lastIndexOf('\n(async function () {');assert.ok(at>0);
+  src=src.slice(0,at)+`\nzeekrMain=async function(rt){await rt.monthlyReward({kind:'integral',id:'event-${i}',value:1,source:'每日签到'});await rt.monthlyReward({kind:'integral',id:'event-${i}',value:1,source:'每日签到'});return {ok:true,lines:[],result:{debrisCount:0,walkVal:0,integralVal:1,failed:[]}}};zeekrQLPhotoNotify=async function(title,tag,rows){charts.push(rows[0].extreme);return true};zeekrQLReport=async function(){};zeekrQLNotify=async function(){};\n`+src.slice(at);
+  const ctx={charts,Buffer,URL,setTimeout,clearTimeout,require,console,process:{env:{dir_data:dir,ZEEKR_TOKEN_1:token},exit:()=>{},cwd:()=>dir}};
+  vm.createContext(ctx);await vm.runInContext(src,ctx);
+ }
+ assert.deepEqual(charts,[1,2,3,4,5,6]);
+});
+
 test('claim helpers only record successful receipts, including seven-day prize',async t=>{
  const {x}=setup(t), core=fs.readFileSync(path.join(__dirname,'../parts/core.js'),'utf8');
  vm.runInContext(core,x);const events=[],logs=[];let success=true;

@@ -1,5 +1,9 @@
 # 极氪 App 自动签到 · 多客户端脚本
 
+**ZEEKR Check-in** is an unofficial, open-source project that automates daily check-ins, routine tasks, and reward collection in the ZEEKR app. Run the scripts on your phone with Quantumult X, Loon, Stash, Egern, or Surge, or on a server with Node.js or Qinglong. The Qinglong version supports multiple accounts and can send reward charts to Telegram.
+
+[MIT License](./LICENSE)
+
 每天自动完成极氪 App 的 **签到 → 上报步数 → 做任务（阅读文章 / 每周点赞）→ 领取奖励（碎片 / 能量球 / 极值）**。
 
 一套逻辑，五个平台可用：**Quantumult X / Loon / Stash / Egern / 青龙**（同一份 `zeekr.js` 在 Surge、Node.js 上也能跑）。
@@ -290,7 +294,7 @@ python3 tests/configs-check.py  # 需 PyYAML
 - 脚本只使用你自己的 `Authorization` Token，**签到脚本不保存账号密码、不执行短信登录**。
 - 源码里内嵌的 `SECRET` 是极氪 H5 前端的**固定签名 key**（公开前端里就有，非账号凭证），
   用于生成 `x_ca_sign` 请求头。
-- 仅供个人学习与自用；上游接口/页面一旦调整可能失效，请自行评估使用风险。
+- 本项目采用 [MIT 许可证](./LICENSE)。第三方材料保留各自的许可证。请仅使用本人或已获授权的账号；上游接口或页面调整可能导致脚本失效，请自行评估使用风险。
 - 本仓库此前用于存放签到记录存档，现已改为多客户端脚本；旧存档已转入私有仓库。
 
 ---

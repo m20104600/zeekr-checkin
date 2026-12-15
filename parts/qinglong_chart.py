@@ -4,7 +4,7 @@ import sys, os, json, math
 from PIL import Image, ImageDraw, ImageFont
 spec=json.load(sys.stdin)
 rows=spec['accounts']
-if not rows or len(rows)>14: raise ValueError('invalid page size')
+if not rows: raise ValueError('empty chart')
 font=os.environ.get('ZEEKR_CHART_FONT','/ql/data/scripts/.zeekr-chart-runtime/font.ttf')
 if not os.path.isfile(font): raise RuntimeError('chart font missing')
 cache={}
@@ -15,7 +15,10 @@ def F(n):
         except (OSError, ValueError, AttributeError): pass
         cache[n]=face
     return cache[n]
-W,H=1800,2406
+# Keep both photos the same size, widening the plot beyond 15 columns.
+capacity=max(len(rows),math.ceil(spec.get('total',len(rows))/spec.get('pages',1)))
+W,H=1800+100*max(0,capacity-15),2406
+if W+H>10000: raise ValueError('photo too large')
 im=Image.new('RGB',(W,H),'#f2f5fa'); d=ImageDraw.Draw(im)
 def text(pos,s,size=30,fill='#17243b',anchor=None,stroke=0):
     d.text(pos,str(s),font=F(size),fill=fill,anchor=anchor,stroke_width=stroke,stroke_fill=fill)
@@ -27,31 +30,31 @@ def fit(s,width,size):
     if d.textlength(s,font=F(size))<=width: return s
     while s and d.textlength(s+'…',font=F(size))>width: s=s[:-1]
     return s+'…'
-for dy in (7,4): d.rounded_rectangle((60,38+dy,1740,222+dy),radius=28,fill='#e3eaf3')
-d.rounded_rectangle((60,38,1740,222),radius=28,fill='white',outline='#dce5f0',width=2)
+for dy in (7,4): d.rounded_rectangle((60,38+dy,W-60,222+dy),radius=28,fill='#e3eaf3')
+d.rounded_rectangle((60,38,W-60,222),radius=28,fill='white',outline='#dce5f0',width=2)
 d.rounded_rectangle((99,80,170,151),radius=20,fill='#315ee7')
 text((134,90),'Z',46,'white',anchor='ma')
 text((195,70),'ZEEKR',49,'#14233a',stroke=1)
 text((195,139),fit('签到报告 · '+spec.get('tag','签到'),900,31),31,'#41516b')
-text((1698,89),fit(spec.get('time',''),1000,30),30,'#31425c',anchor='ra')
+text((W-102,89),fit(spec.get('time',''),1000,30),30,'#31425c',anchor='ra')
 count=str(spec.get('total',len(rows)))+' 个账号'
 if spec.get('pages',1)>1: count+='  ·  '+str(spec['page'])+'/'+str(spec['pages'])
-text((1698,143),count,26,'#586a83',anchor='ra')
+text((W-102,143),count,26,'#586a83',anchor='ra')
 panels=[('碎片','本月脚本记录','frag','个','#008f82'),('能量','本次领取','energy','g','#2464d9'),('极值','本月到账','extreme','KR','#7952c7'),('七日极值','本月到账','week','KR','#cc761a'),('极分','本月到账','points','分','#bc456a')]
 for row,(title,subtitle,key,unit,color) in enumerate(panels):
     top=248+row*406
-    d.rounded_rectangle((60,top+5,1740,top+385),radius=26,fill='#e3eaf3')
-    d.rounded_rectangle((60,top,1740,top+380),radius=26,fill='white',outline='#dce5f0',width=2)
+    d.rounded_rectangle((60,top+5,W-60,top+385),radius=26,fill='#e3eaf3')
+    d.rounded_rectangle((60,top,W-60,top+380),radius=26,fill='white',outline='#dce5f0',width=2)
     d.rounded_rectangle((98,top+35,108,top+76),radius=5,fill=color)
     text((126,top+27),title,38,'#14233a',stroke=1)
     text((126+len(title)*39,top+37),'  /  '+subtitle,27,'#53647e')
-    text((1692,top+39),'单位 '+unit,25,'#53647e',anchor='ra')
-    left,right=155,1660; y0=top+238; ytop=top+112
+    text((W-108,top+39),'单位 '+unit,25,'#53647e',anchor='ra')
+    left,right=155,W-140; y0=top+238; ytop=top+112
     vals=[a.get(key) for a in rows if isinstance(a.get(key),(int,float)) and not isinstance(a.get(key),bool) and math.isfinite(a.get(key)) and a.get(key)>=0]
     maximum=max(vals,default=0)
     for j in range(3):
         y=round(y0-(y0-ytop)*j/2); d.line((left-25,y,right+25,y),fill='#dfe6ef',width=2)
-    stride=(right-left)/14
+    stride=(right-left)/len(rows)
     for i,a in enumerate(rows):
         xc=int(left+stride*(i+.5)); val=a.get(key)
         unknown=not isinstance(val,(int,float)) or isinstance(val,bool) or not math.isfinite(val) or val<0

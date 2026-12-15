@@ -11,4 +11,26 @@ row=s.zeekrQLChartRows(1,'测试',{result:{...details,failed:[{unconfirmed:true}
 row=s.zeekrQLChartRows(1,'测试',{result:details,lines:[]},{...monthly,invalid:1},null);assert.equal(row.frag,null);assert.equal(row.extreme,null);
 row=s.zeekrQLChartRows(1,'测试',{ok:false,lines:['❌ 失败']},null,null);assert.equal(row.frag,null);assert.equal(row.energy,null);assert.equal(row.extreme,null);assert.equal(row.week,null);
 let png=s.zeekrQLRenderChart({tag:'离线测试',time:'2026-12-07',accounts:[row],total:1,page:1,pages:1});assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
-(async()=>{let calls=[];s.zeekrQLSendPhoto=async(png,cap)=>{calls.push(cap);return true};let rows=Array.from({length:15},(_,i)=>({...row,index:i+1}));assert(await s.zeekrQLPhotoNotify('test','测试',rows));assert.equal(calls.length,2);s.zeekrQLSendPhoto=async()=>{throw Error('network')};assert.equal(await s.zeekrQLPhotoNotify('test','测试',[row]),false);console.log('PASS: values, unknown safety, PNG, pagination, fallback')})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{
+  const render=s.zeekrQLRenderChart;
+  const rows=Array.from({length:50},(_,i)=>({...row,index:i+1,name:'测试',frag:1+i,energy:100+i,extreme:50-i,week:0,points:12}));
+  for (const [count,sizes] of [[1,[1]],[14,[14]],[15,[15]],[16,[8,8]],[17,[9,8]],[20,[10,10]],[29,[15,14]],[30,[15,15]],[31,[16,15]],[50,[25,25]]]) {
+    const pages=[], captions=[];
+    s.zeekrQLRenderChart=spec=>{pages.push(spec);return render(spec)};
+    s.zeekrQLSendPhoto=async(image,cap)=>{assert(image.length>8);captions.push(cap);return true};
+    const input=rows.slice(0,count);
+    assert(await s.zeekrQLPhotoNotify('test','测试',input));
+    assert.deepStrictEqual(pages.map(p=>p.accounts.length),sizes);
+    assert.deepStrictEqual(pages.flatMap(p=>p.accounts),input);
+    assert(pages.every((p,i)=>p.page===i+1 && p.pages===sizes.length && p.total===count));
+    assert.deepStrictEqual(captions,sizes.length===1?['test']:['test (1/2)','test (2/2)']);
+    console.log(count,'=>',sizes.join('+'));
+  }
+  let attempts=0;
+  s.zeekrQLSendPhoto=async()=>{if (++attempts===2) throw Error('network');return true};
+  assert.strictEqual(await s.zeekrQLPhotoNotify('test','测试',rows.slice(0,17)),false);
+  assert.equal(attempts,2);
+  s.zeekrQLSendPhoto=async()=>{throw Error('network')};
+  assert.strictEqual(await s.zeekrQLPhotoNotify('test','测试',[row]),false);
+  console.log('PASS: values, unknown safety, PNG, balanced pagination and fallback');
+})().catch(e=>{console.error(e);process.exitCode=1});

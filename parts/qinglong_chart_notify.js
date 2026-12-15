@@ -52,9 +52,11 @@ async function zeekrQLSendPhoto(png, caption) {
 async function zeekrQLPhotoNotify(title, tag, rows) {
   if (!rows.length) return false;
   try {
-    var pages=Math.ceil(rows.length/14), now=new Date(Date.now()+8*3600*1000).toISOString().slice(0,16).replace('T',' ')+' UTC+8';
+    var pages=rows.length<=15 ? 1 : 2;
+    var size=Math.ceil(rows.length/pages);
+    var now=new Date(Date.now()+8*3600*1000).toISOString().slice(0,16).replace('T',' ')+' UTC+8';
     for (var i=0;i<pages;i++) {
-      var png=zeekrQLRenderChart({tag:tag || '签到',time:now,accounts:rows.slice(i*14,(i+1)*14),total:rows.length,page:i+1,pages:pages});
+      var png=zeekrQLRenderChart({tag:tag || '签到',time:now,accounts:rows.slice(i*size,(i+1)*size),total:rows.length,page:i+1,pages:pages});
       await zeekrQLSendPhoto(png,title+(pages>1?' ('+(i+1)+'/'+pages+')':''));
     }
     console.log('[极氪签到] 🔔 Telegram 图片通知已发送');

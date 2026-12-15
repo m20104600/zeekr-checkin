@@ -305,7 +305,9 @@ python3 tests/configs-check.py  # 需 PyYAML
 
 ### 青龙 Telegram 图片通知
 
-默认以图片展示碎片、能量、极值、七日极值和极分。15 个账号以内发一张，超过 15 个按原顺序均分两张，奇数时第一张多一个（例如 17 个分为 9＋8）。未获取的数据用 `?` 表示。设置青龙环境变量 `ZEEKR_NOTIFY_STYLE=text` 可切回原有文字通知，`ZEEKR_NOTIFY=0` 仍关闭通知。图片失败时自动回退文字，青龙日志始终保留完整文字；其他青龙推送渠道继续使用文字。手机端通知不变。
+默认以图片展示碎片、能量、极值、七日极值和极分。15 个账号以内发一张，超过 15 个按原顺序均分两张，奇数时第一张多一个（例如 17 个分为 9＋8）。未获取的数据用 `?` 表示。设置青龙环境变量 `ZEEKR_NOTIFY_STYLE=text` 可切回原有文字通知，`ZEEKR_NOTIFY=0` 仍关闭通知。图片中的昵称打码；文字通知（含回退通知）和青龙日志保留完整账号和昵称。其他青龙推送渠道继续使用文字，手机端通知不变。
+
+绘图或上传遇到临时错误时，只重试当前页，最多额外两次（通常等待 2 秒、4 秒），不会重跑签到或重发已确认成功的页面。若 Telegram 已收图但响应丢失，重试仍可能产生重复图片。限流时按 `retry_after` 延长等待；若要求等待超过 30 秒、缺少配置或遇到不可重试的拒绝，则停止尝试图片。图片最终未全部成功时，回退到完整文字报告。青龙日志记录页码、尝试次数和错误类型。
 
 图片需在青龙运行环境安装 Python 3、Pillow 和中文字体，并设置 `TG_BOT_TOKEN`、`TG_USER_ID`（也支持 `ZEEKR_TG_BOT_TOKEN`、`ZEEKR_TG_CHAT_ID`）；可使用青龙现有 `TG_PROXY_HOST` / `TG_PROXY_PORT` / `TG_PROXY_AUTH`。可在青龙环境运行仓库 `tools/setup_qinglong_chart.py` 安装隔离依赖和校验字体，默认放在 `/ql/data/scripts/.zeekr-chart-runtime`；自定义目录用 `ZEEKR_CHART_HOME`，字体文件或 Python 路径可分别通过 `ZEEKR_CHART_FONT`、`ZEEKR_CHART_PYTHON` 指定。不具备图片条件时会回退文字，不影响签到。
 

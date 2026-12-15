@@ -26,11 +26,21 @@ let png=s.zeekrQLRenderChart({tag:'离线测试',time:'2026-12-07',accounts:[row
     assert.deepStrictEqual(captions,sizes.length===1?['test']:['test (1/2)','test (2/2)']);
     console.log(count,'=>',sizes.join('+'));
   }
+  const calls=[], delays=[], rendered=[];
+  s.setTimeout=(fn,ms)=>{delays.push(ms);fn()};
+  s.zeekrQLRenderChart=spec=>{rendered.push(spec.page);return render(spec)};
+  s.zeekrQLSendPhoto=async(image,caption)=>{
+    calls.push(caption);
+    if (calls.length===2 || calls.length===3) throw Object.assign(Error('network'),{code:'ETIMEDOUT'});
+    return true;
+  };
+  assert.strictEqual(await s.zeekrQLPhotoNotify('test','测试',rows.slice(0,17)),true);
+  assert.deepStrictEqual(calls,['test (1/2)','test (2/2)','test (2/2)','test (2/2)']);
+  assert.deepStrictEqual(rendered,[1,2]);
+  assert.deepStrictEqual(delays,[2000,4000]);
   let attempts=0;
-  s.zeekrQLSendPhoto=async()=>{if (++attempts===2) throw Error('network');return true};
-  assert.strictEqual(await s.zeekrQLPhotoNotify('test','测试',rows.slice(0,17)),false);
-  assert.equal(attempts,2);
-  s.zeekrQLSendPhoto=async()=>{throw Error('network')};
+  s.zeekrQLSendPhoto=async()=>{attempts++;throw Error('network')};
   assert.strictEqual(await s.zeekrQLPhotoNotify('test','测试',[row]),false);
+  assert.equal(attempts,3);
   console.log('PASS: values, unknown safety, PNG, balanced pagination and fallback');
 })().catch(e=>{console.error(e);process.exitCode=1});
